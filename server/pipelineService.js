@@ -186,15 +186,27 @@ class PipelineService {
     }
 
     // Resolve underlying worksheet
-    const filePath = seg.filePath || null;
     const sheetName = seg.sheetName;
+    const defaultProjectFile = path.join(__dirname, "..", "downloads", "crm_audit_o1_to_o4.xlsx");
+    const filePath = seg.filePath || defaultProjectFile;
 
-    let wb = filePath ? this.dataService.getWorkbookForFile(filePath) : this.dataService.workbook;
-    if (!wb) wb = this.dataService.workbook;
+    let wb = null;
+    if (filePath && fs.existsSync(filePath)) {
+      wb = XLSX.readFile(filePath, {
+        sheets: [sheetName],
+        cellFormula: false,
+        cellHTML: false,
+        cellStyles: false,
+        sheetStubs: false,
+        bookDeps: false,
+        bookFiles: false,
+        bookVBA: false
+      });
+    }
     const ws = wb ? wb.Sheets[sheetName] : null;
 
     if (!ws) {
-      throw new Error(`Worksheet "${sheetName}" not found`);
+      throw new Error(`Worksheet "${sheetName}" not found in ${filePath}`);
     }
 
     const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
