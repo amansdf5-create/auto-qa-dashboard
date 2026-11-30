@@ -1,0 +1,86 @@
+/* Squire Minimalist Small Text Design System */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+  --font-main: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --bg-app: #F8F9FA;
+  --bg-card: #FFFFFF;
+  --border-subtle: #EAECF0;
+  --border-focus: #0F172A;
+  --text-primary: #0F172A;
+  --text-secondary: #475467;
+  --text-muted: #98A2B3;
+  --nav-active-bg: #E8F1F8;
+  --nav-active-text: #0F172A;
+}
+
+body {
+  font-family: var(--font-main);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom compact scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #D0D5DD;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #98A2B3;
+}
+
+/* Nav Item active status (Squire Style) */
+.nav-item.active {
+  color: #0F172A !important;
+  background-color: #E8F1F8 !important;
+  font-weight: 700 !important;
+}
+
+/* Segment Pill active status */
+.segment-pill.active {
+  background-color: #0F172A !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.15) !important;
+}
+
+/* Parameter card hover */
+.vertical-param-card {
+  transition: all 0.15s ease;
+}
+.vertical-param-card:hover {
+  border-color: #CBD5E1 !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+}
+
+/* Status Badges */
+.badge-pass {
+  background-color: #ECFDF5;
+  color: #027A48;
+  border: 1px solid #A6F4C5;
+}
+.badge-fail {
+  background-color: #FEF3F2;
+  color: #B42318;
+  border: 1px solid #FECDCA;
+}
+.badge-na {
+  background-color: #F8F9FA;
+  color: #475467;
+  border: 1px solid #EAECF0;
+}
+
+/* Table row compact hover */
+tr.table-row-hover:hover {
+  background-color: #F8FAFC;
+}

@@ -1,0 +1,1132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Auto QA Data - Audit & Accuracy Dashboard</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="bg-[#F8F9FA] text-[#0F172A] font-['Inter',sans-serif] antialiased text-xs">
+  
+  <div class="flex min-h-screen">
+    
+    <!-- LEFT SIDEBAR (Squire Style) -->
+    <aside class="w-56 bg-white border-r border-[#EAECF0] flex flex-col fixed inset-y-0 z-30 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+      
+      <!-- Brand Logo / Wordmark -->
+      <div class="h-14 px-5 flex items-center border-b border-[#EAECF0]">
+        <div class="flex items-center gap-2.5">
+          <div class="w-7 h-7 rounded-lg bg-[#0F172A] flex items-center justify-center text-white font-black text-xs shadow-sm">
+            QA
+          </div>
+          <span class="text-xs font-black tracking-wider text-[#0F172A] uppercase">AUTO QA DATA</span>
+        </div>
+      </div>
+
+      <!-- Navigation Links -->
+      <div class="px-3 py-4 flex-1 overflow-y-auto space-y-5">
+        <div>
+          <span class="px-2.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">Menu</span>
+          <nav class="space-y-0.5">
+            <button onclick="switchView('dashboard')" id="nav-dashboard" class="nav-item active w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-[#0F172A] bg-[#E8F1F8] transition">
+              <i data-lucide="layout-grid" class="w-4 h-4 text-slate-700"></i>
+              <span>Dashboard</span>
+            </button>
+            <button onclick="switchView('vertical')" id="nav-vertical" class="nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+              <i data-lucide="align-vertical-space-around" class="w-4 h-4 text-slate-400"></i>
+              <span>Accuracy (Vertical)</span>
+            </button>
+            <button onclick="switchView('calls')" id="nav-calls" class="nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+              <i data-lucide="phone-call" class="w-4 h-4 text-slate-400"></i>
+              <span>Call Explorer</span>
+            </button>
+            <button onclick="switchView('auditors')" id="nav-auditors" class="nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+              <i data-lucide="users" class="w-4 h-4 text-slate-400"></i>
+              <span>Auditors Hub</span>
+            </button>
+            <button onclick="switchView('pipeline')" id="nav-pipeline" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="layers" class="w-4 h-4 text-slate-400"></i>
+                <span>Accuracy Pipeline</span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">Weekly/Monthly</span>
+            </button>
+          </nav>
+        </div>
+
+        <!-- Segments Quick List -->
+        <div>
+          <div class="px-2.5 flex items-center justify-between mb-1.5">
+            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Segments</span>
+            <button onclick="openAddSegmentModal()" class="text-slate-400 hover:text-[#0F172A] p-0.5 rounded transition" title="Add Segment">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div id="sidebar-segments" class="space-y-0.5 max-h-48 overflow-y-auto pr-0.5">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+        <!-- Compact Add Segment Box -->
+        <div class="p-3 bg-slate-50 border border-[#EAECF0] rounded-xl text-[11px]">
+          <span class="font-bold text-slate-800 block mb-0.5">Daily Segments</span>
+          <p class="text-slate-500 leading-tight mb-2 text-[10px]">Add new segment or live Google Sheet.</p>
+          <button onclick="openAddSegmentModal()" class="w-full bg-white border border-slate-200 hover:border-slate-300 text-slate-800 text-[11px] font-semibold py-1.5 px-2 rounded-lg transition shadow-xs">
+            + Add Segment
+          </button>
+        </div>
+      </div>
+
+      <!-- User Profile at bottom -->
+      <div class="p-3.5 border-t border-[#EAECF0] flex items-center gap-2.5 bg-white">
+        <div class="w-8 h-8 rounded-lg bg-[#0F172A] text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
+          AB
+        </div>
+        <div class="flex-1 min-w-0">
+          <p class="text-xs font-bold text-slate-900 truncate leading-none">Ashutosh Bajpai</p>
+          <p class="text-[10px] text-slate-500 font-medium truncate mt-0.5">Business Strategy - CX</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN BODY -->
+    <div class="flex-1 ml-56 flex flex-col min-w-0">
+      
+      <!-- TOP NAVIGATION BAR -->
+      <header class="h-14 bg-white border-b border-[#EAECF0] px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <h1 class="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2" id="page-title">
+            <span>Dashboard</span>
+          </h1>
+          <span id="active-segment-badge" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1.5 shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            <span id="active-segment-badge-text">O1 Male</span>
+          </span>
+          <a id="active-segment-sheet-badge" href="#" target="_blank" class="hidden px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 hover:text-emerald-900 border border-emerald-200 flex items-center gap-1 transition shrink-0" title="Open source Google Sheet in new tab">
+            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i>
+            <span id="active-segment-sheet-text">Live Synced Sheet</span>
+            <i data-lucide="external-link" class="w-2.5 h-2.5 opacity-60"></i>
+          </a>
+        </div>
+
+        <!-- Global Search & Actions -->
+        <div class="flex items-center gap-2.5">
+          <div class="relative w-64 md:w-72">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+            <input 
+              type="text" 
+              id="global-search" 
+              placeholder="Search Call ID (e.g. d182...), Auditor..."
+              class="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-[#EAECF0] rounded-xl text-xs font-medium focus:outline-none focus:ring-1 focus:ring-[#0F172A] focus:bg-white transition"
+              oninput="handleSearch(this.value)"
+            >
+          </div>
+
+          <!-- Live Sheet Sync Status / Settings -->
+          <button onclick="openLiveSheetModal()" id="btn-live-sheet-status" class="bg-white border border-[#EAECF0] hover:border-slate-300 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-xs flex items-center gap-1.5 transition" title="5 Google Sheets Synced & Active">
+            <span id="live-indicator-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span id="live-indicator-text">5 Sheets Synced</span>
+          </button>
+
+          <!-- Refresh Live Data Button -->
+          <button onclick="refreshDashboardLive(this)" id="btn-refresh-live" class="bg-[#0F172A] hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-xs flex items-center gap-2 transition cursor-pointer" title="Fetch and match latest live data from Google Sheets immediately">
+            <i data-lucide="refresh-cw" id="refresh-icon" class="w-3.5 h-3.5"></i>
+            <span id="refresh-text">Refresh Data</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- MAIN SCROLLABLE CONTENT -->
+      <main class="flex-1 p-6 space-y-5 max-w-[1440px] w-full mx-auto">
+        
+        <!-- HORIZONTAL SEGMENT SELECTOR -->
+        <div class="bg-white p-1.5 rounded-xl border border-[#EAECF0] shadow-xs flex items-center justify-between gap-2 overflow-x-auto">
+          <div class="flex items-center gap-1.5 overflow-x-auto py-0.5" id="segment-pills-container">
+            <!-- Dynamically populated -->
+          </div>
+          <button onclick="openAddSegmentModal()" class="text-[11px] font-bold text-slate-600 hover:text-[#0F172A] px-2.5 py-1.5 rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 transition shrink-0 flex items-center gap-1">
+            <i data-lucide="plus" class="w-3 h-3"></i>
+            <span>Add Segment</span>
+          </button>
+        </div>
+
+        <!-- FILTER CONTROLS BAR -->
+        <div class="bg-white p-3 rounded-xl border border-[#EAECF0] shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2.5">
+            
+            <!-- Dynamic Date Presets -->
+            <div id="date-presets-container" class="flex items-center bg-slate-50 p-0.5 rounded-lg border border-[#EAECF0] text-[11px] font-semibold text-slate-600">
+              <button onclick="setDatePreset('all')" id="btn-date-all" class="date-preset-btn px-2.5 py-1 rounded-md bg-white text-[#0F172A] shadow-xs font-bold">All Time</button>
+            </div>
+
+            <!-- Custom Date Range -->
+            <div class="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-[#EAECF0] text-[11px]">
+              <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i>
+              <input type="date" id="filter-start-date" onchange="handleDateChange()" class="bg-transparent border-0 text-slate-700 font-medium focus:outline-none text-[11px]">
+              <span class="text-slate-400 text-[10px]">to</span>
+              <input type="date" id="filter-end-date" onchange="handleDateChange()" class="bg-transparent border-0 text-slate-700 font-medium focus:outline-none text-[11px]">
+            </div>
+
+            <!-- Auditor Filter Dropdown -->
+            <div class="relative">
+              <select id="filter-auditor" onchange="handleAuditorChange()" class="appearance-none bg-slate-50 border border-[#EAECF0] text-slate-700 text-[11px] font-semibold rounded-lg pl-2.5 pr-7 py-1 focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
+                <option value="all">All Auditors</option>
+              </select>
+              <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            </div>
+
+            <!-- Exclude Transcript Errors Toggle -->
+            <div class="flex items-center gap-2 bg-slate-50 border border-[#EAECF0] px-2.5 py-1 rounded-lg">
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="toggle-transcript-errors" checked onchange="handleTranscriptToggle()" class="sr-only peer">
+                <div class="w-7 h-3.5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[1px] after:left-[1px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#0F172A]"></div>
+              </label>
+              <span class="text-[11px] font-semibold text-slate-700 flex items-center gap-1.5">
+                <span>Exclude Errors</span>
+                <span id="badge-errors-excluded" class="px-1.5 py-0.2 rounded text-[10px] bg-slate-200 text-slate-700 font-bold">
+                  0 Excluded
+                </span>
+              </span>
+            </div>
+
+            <!-- Only Discrepancies Toggle -->
+            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 px-2.5 py-1 rounded-lg border border-[#EAECF0]">
+              <input type="checkbox" id="toggle-only-discrepancies" onchange="handleDiscrepancyToggle()" class="rounded text-[#0F172A] focus:ring-[#0F172A] w-3.5 h-3.5">
+              <span>Only Mismatches</span>
+            </label>
+
+            <!-- Formula Toggle (NA inclusion) -->
+            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 px-2.5 py-1 rounded-lg border border-[#EAECF0]" title="Include N/A in Accuracy: (TP + TF + TrueNA)/(TP + TF + FF + FP + TrueNA) as per quality sheet standard">
+              <input type="checkbox" id="toggle-include-na" checked onchange="handleNAToggle()" class="rounded text-[#0F172A] focus:ring-[#0F172A] w-3.5 h-3.5">
+              <span>Include N/A</span>
+            </label>
+
+          </div>
+
+          <!-- Reset Filters -->
+          <div class="flex items-center gap-2.5">
+            <span id="status-counts" class="text-[11px] font-medium text-slate-500">
+              Showing 0 calls
+            </span>
+            <button onclick="resetFilters()" class="text-[11px] font-bold text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition" title="Reset Filters">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 1: DASHBOARD -->
+        <!-- ================================================================= -->
+        <div id="view-dashboard" class="space-y-5">
+          
+          <!-- TOP 5 SQUIRE-STYLE KPI METRIC CARDS -->
+          <div class="grid grid-cols-2 md:grid-cols-5 gap-3.5">
+            
+            <!-- Card 1: Total Calls Audited -->
+            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
+              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                <span>Total Calls</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600">AUDITED</span>
+              </div>
+              <div>
+                <h3 class="text-2xl font-bold text-slate-900 tracking-tight" id="kpi-total-calls">--</h3>
+                <p class="text-[11px] text-slate-400 mt-1 font-medium">Valid cohort calls</p>
+              </div>
+            </div>
+
+            <!-- Card 2: Overall Agreement / Accuracy -->
+            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
+              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                <span>Agreement</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">ACCURACY</span>
+              </div>
+              <div>
+                <h3 class="text-2xl font-bold text-slate-900 tracking-tight" id="kpi-accuracy">--%</h3>
+                <p class="text-[11px] text-slate-400 mt-1 font-medium">Pass + Fail matches</p>
+              </div>
+            </div>
+
+            <!-- Card 3: Recall (Sensitivity) -->
+            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
+              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                <span>Recall</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">TP RATE</span>
+              </div>
+              <div>
+                <h3 class="text-2xl font-bold text-slate-900 tracking-tight text-[#0F172A]" id="kpi-recall">--%</h3>
+                <p class="text-[11px] text-slate-400 mt-1 font-medium">TP / (TP + FF)</p>
+              </div>
+            </div>
+
+            <!-- Card 4: Specificity (Strictness) -->
+            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
+              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                <span>Specificity</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">TF RATE</span>
+              </div>
+              <div>
+                <h3 class="text-2xl font-bold text-slate-900 tracking-tight text-[#0F172A]" id="kpi-spec">--%</h3>
+                <p class="text-[11px] text-slate-400 mt-1 font-medium">TF / (TF + FP)</p>
+              </div>
+            </div>
+
+            <!-- Card 5: Disagreements -->
+            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
+              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                <span>Disagreements</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200">MISMATCH</span>
+              </div>
+              <div>
+                <h3 class="text-2xl font-bold text-rose-600 tracking-tight" id="kpi-disagreements">--</h3>
+                <p class="text-[11px] text-slate-400 mt-1 font-medium">Auto vs Manual delta</p>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- SQUIRE TWO-COLUMN SECTION (Left: Vertical Parameters, Right: Auditor Table & Trend) -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            
+            <!-- LEFT COLUMN (7 COLS): Vertical Parameter Matrix (Sorted by Recall & Specificity) -->
+            <div class="lg:col-span-7 bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between pb-3 mb-3 border-b border-[#EAECF0]">
+                  <div>
+                    <h3 class="text-sm font-bold text-slate-900 tracking-tight">Parameter Diagnostics</h3>
+                    <p class="text-[11px] text-slate-400 mt-0.5 font-medium" id="vertical-preview-count">
+                      Sorted by Lowest Recall & Specificity (Needs Attention)
+                    </p>
+                  </div>
+                  <button onclick="switchView('vertical')" class="text-[11px] font-bold text-[#0F172A] hover:bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-200 flex items-center gap-1 transition">
+                    <span>View All</span>
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+
+                <!-- Parameters Vertical List -->
+                <div id="vertical-preview-list" class="space-y-2">
+                  <!-- Dynamically populated -->
+                </div>
+              </div>
+            </div>
+
+            <!-- RIGHT COLUMN (5 COLS): Auditor Performance Table & Daily Trend -->
+            <div class="lg:col-span-5 space-y-5">
+              
+              <!-- Auditor Performance Table (Squire Destination Style) -->
+              <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs">
+                <div class="flex items-center justify-between pb-3 mb-3 border-b border-[#EAECF0]">
+                  <div>
+                    <h3 class="text-sm font-bold text-slate-900 tracking-tight">Auditor Performance</h3>
+                    <p class="text-[11px] text-slate-400 font-medium">Manual QA accuracy and disagreement counts</p>
+                  </div>
+                  <button onclick="switchView('auditors')" class="text-[11px] font-bold text-[#0F172A] hover:underline">
+                    View Hub
+                  </button>
+                </div>
+
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs">
+                    <thead>
+                      <tr class="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-[#EAECF0]">
+                        <th class="pb-2">Auditor</th>
+                        <th class="pb-2 text-right">Calls</th>
+                        <th class="pb-2 text-right">Acc</th>
+                        <th class="pb-2 text-right">Recall</th>
+                        <th class="pb-2 text-right">Spec</th>
+                        <th class="pb-2 text-right">Mismatches</th>
+                      </tr>
+                    </thead>
+                    <tbody id="dashboard-auditors-tbody" class="divide-y divide-[#EAECF0] font-medium text-slate-700">
+                      <!-- Dynamically populated -->
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Daily Accuracy Trend Chart -->
+              <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs">
+                <div class="flex items-center justify-between mb-3">
+                  <div>
+                    <h3 class="text-sm font-bold text-slate-900 tracking-tight">Daily Trend</h3>
+                    <p class="text-[11px] text-slate-400 font-medium">Agreement rate over time</p>
+                  </div>
+                  <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Daily MTD</span>
+                </div>
+                <div class="h-44">
+                  <canvas id="chart-area-trend"></canvas>
+                </div>
+              </div>
+
+            </div>
+
+          </div>
+
+          <!-- BOTTOM SECTION: RECENT AUDITED CALLS TABLE (Squire Table Style) -->
+          <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 mb-3 border-b border-[#EAECF0]">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900 tracking-tight">Audited Call Logs</h3>
+                <p class="text-[11px] text-slate-400 font-medium">Search calls, inspect parameter decisions, and toggle transcript errors</p>
+              </div>
+
+              <!-- Pagination Controls -->
+              <div class="flex items-center gap-2">
+                <span id="calls-pagination-info" class="text-[11px] font-semibold text-slate-500">Page 1 of 1</span>
+                <div class="flex items-center gap-1">
+                  <button onclick="changePage(-1)" id="btn-prev-page" class="p-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition">
+                    <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button onclick="changePage(1)" id="btn-next-page" class="p-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition">
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Table -->
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-[#EAECF0]">
+                    <th class="py-2.5 px-3">Call ID</th>
+                    <th class="py-2.5 px-3">Date</th>
+                    <th class="py-2.5 px-3">Auditor</th>
+                    <th class="py-2.5 px-3">AHT</th>
+                    <th class="py-2.5 px-3">Disagreements</th>
+                    <th class="py-2.5 px-3 text-center">Transcript Error</th>
+                    <th class="py-2.5 px-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="calls-table-body" class="divide-y divide-[#EAECF0] text-slate-700">
+                  <!-- Dynamically populated rows -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 2: FULL VERTICAL ACCURACY VIEW -->
+        <!-- ================================================================= -->
+        <div id="view-vertical" class="hidden space-y-5">
+          <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-4 border-b border-[#EAECF0]">
+              <div>
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">Vertical Accuracy Matrix</h2>
+                <p class="text-[11px] text-slate-400 font-medium">Sorted by Recall & Specificity with full confusion counts and diagnostics</p>
+              </div>
+
+              <!-- Sort & Filter Controls -->
+              <div class="flex flex-wrap items-center gap-2.5">
+                <div class="flex items-center gap-1.5 text-xs text-slate-600">
+                  <span class="text-[11px] font-medium text-slate-400">Sort by:</span>
+                  <select id="vertical-sort" onchange="renderVerticalAccuracy()" class="bg-slate-50 border border-[#EAECF0] text-slate-800 text-[11px] font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
+                    <option value="balanced" selected>Lowest Recall & Specificity (Needs Attention)</option>
+                    <option value="lowest_recall">Lowest Recall First</option>
+                    <option value="lowest_specificity">Lowest Specificity First</option>
+                    <option value="highest_recall">Highest Recall First</option>
+                    <option value="highest_specificity">Highest Specificity First</option>
+                    <option value="disagreements">Most Disagreements</option>
+                    <option value="lowest_accuracy">Lowest Accuracy First</option>
+                    <option value="highest_accuracy">Highest Accuracy First</option>
+                    <option value="name">Alphabetical (A-Z)</option>
+                  </select>
+                </div>
+
+                <div class="relative w-48">
+                  <i data-lucide="filter" class="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+                  <input 
+                    type="text" 
+                    id="vertical-filter-input" 
+                    placeholder="Filter parameter name..."
+                    class="w-full pl-8 pr-2.5 py-1.5 bg-slate-50 border border-[#EAECF0] rounded-lg text-[11px] focus:outline-none focus:ring-1 focus:ring-[#0F172A]"
+                    oninput="renderVerticalAccuracy()"
+                  >
+                </div>
+
+                <button onclick="exportVerticalAccuracy()" class="bg-white border border-[#EAECF0] hover:border-slate-300 text-slate-800 px-3 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 shadow-xs">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Full Vertical Cards Container -->
+            <div id="vertical-full-container" class="space-y-3">
+              <!-- Dynamically populated -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 3: CALL ID EXPLORER (Full View) -->
+        <!-- ================================================================= -->
+        <div id="view-calls" class="hidden space-y-5">
+          <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs">
+            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[#EAECF0]">
+              <h2 class="text-base font-bold text-slate-900 tracking-tight">Call ID Explorer</h2>
+              <p class="text-[11px] text-slate-400">Search and audit individual call outcomes</p>
+            </div>
+            <!-- Handled by common table -->
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-[#EAECF0]">
+                    <th class="py-2.5 px-3">Call ID</th>
+                    <th class="py-2.5 px-3">Date</th>
+                    <th class="py-2.5 px-3">Auditor</th>
+                    <th class="py-2.5 px-3">AHT</th>
+                    <th class="py-2.5 px-3">Disagreements</th>
+                    <th class="py-2.5 px-3 text-center">Transcript Error</th>
+                    <th class="py-2.5 px-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="calls-table-body-full" class="divide-y divide-[#EAECF0] text-slate-700">
+                  <!-- Populated by script -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 4: AUDITOR HUB -->
+        <!-- ================================================================= -->
+        <div id="view-auditors" class="hidden space-y-5">
+          <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs">
+            <div class="pb-3 mb-4 border-b border-[#EAECF0]">
+              <h2 class="text-base font-bold text-slate-900 tracking-tight">Auditor Quality Leaderboard</h2>
+              <p class="text-[11px] text-slate-400">Auditor-wise call count, agreement rate, and mismatch summary</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="auditor-cards-grid">
+              <!-- Dynamically populated auditor summary cards -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ================================================================= -->
+        <!-- VIEW 5: ACCURACY PIPELINE (WEEKLY & MONTHLY SPEC) -->
+        <!-- ================================================================= -->
+        <div id="view-pipeline" class="hidden space-y-5">
+          
+          <!-- Pipeline Top Action Bar & Summary Card -->
+          <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#EAECF0]">
+              <div>
+                <div class="flex items-center gap-2.5">
+                  <h2 class="text-base font-bold text-slate-900 tracking-tight">Auto QA Accuracy Pipeline</h2>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">Traya QA Spec</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">Automated verdict preparation, period aggregations (Weeks 1–4, Months), and root-cause failure diagnostics</p>
+              </div>
+
+              <!-- Action Controls -->
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openThresholdModal()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs flex items-center gap-1.5 transition">
+                  <i data-lucide="sliders" class="w-3.5 h-3.5 text-indigo-600"></i>
+                  <span>Adjust Thresholds & Floors</span>
+                </button>
+                <button onclick="exportPipelineCSV()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs flex items-center gap-1.5 transition">
+                  <i data-lucide="download" class="w-3.5 h-3.5 text-slate-500"></i>
+                  <span>Export Report (CSV)</span>
+                </button>
+                <button onclick="loadPipelineData(state.currentSegment)" class="px-3 py-1.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition cursor-pointer">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                  <span>Re-compute</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Pipeline Status Counts Tiles -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-3 mt-4" id="pipeline-status-tiles">
+              <!-- Dynamically populated: Chronic, Regressing, Intermittent, Improving, Stable, Over-corrected, Low sample -->
+            </div>
+          </div>
+
+          <!-- Thresholds & Flag Legend Banner -->
+          <div class="bg-slate-50 border border-[#EAECF0] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-[11px]">
+            <div class="flex flex-wrap items-center gap-4 text-slate-600">
+              <span><strong>Active Target:</strong> Recall <span class="text-indigo-700 font-bold" id="legend-recall-target">≥90%</span> | Specificity <span class="text-amber-700 font-bold" id="legend-spec-target">≥80%</span></span>
+              <span><strong>Flag Line (Tolerance 2pp):</strong> Recall <span class="text-rose-600 font-bold" id="legend-recall-flag"><88%</span> | Specificity <span class="text-rose-600 font-bold" id="legend-spec-flag"><78%</span></span>
+              <span><strong>Week Floor:</strong> Pass ≥<span id="legend-week-floor-p">10</span>, Fail ≥<span id="legend-week-floor-f">5</span></span>
+              <span><strong>Base Floor:</strong> Pass ≥<span id="legend-base-floor-p">30</span>, Fail ≥<span id="legend-base-floor-f">15</span></span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span class="flex items-center gap-1.5 text-slate-500"><span class="w-2.5 h-2.5 rounded bg-rose-500 inline-block"></span> Flagged (Red)</span>
+              <span class="flex items-center gap-1.5 text-slate-500"><span class="w-2.5 h-2.5 rounded bg-slate-300 inline-block"></span> Unjudged (Grey)</span>
+              <span class="flex items-center gap-1.5 text-slate-500"><span class="w-2.5 h-2.5 rounded bg-emerald-500 inline-block"></span> Clean (Green)</span>
+            </div>
+          </div>
+
+          <!-- Pipeline Sub-Navigation Tabs -->
+          <div class="border-b border-[#EAECF0] flex items-center justify-between gap-4">
+            <div class="flex items-center gap-1">
+              <button onclick="switchPipelineSubTab('status')" id="btn-subtab-status" class="pipeline-subtab px-3.5 py-2.5 text-xs font-bold border-b-2 border-[#0F172A] text-slate-900 transition flex items-center gap-1.5">
+                <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
+                <span>Month-wise Parameter Status</span>
+              </button>
+              <button onclick="switchPipelineSubTab('weekly')" id="btn-subtab-weekly" class="pipeline-subtab px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5">
+                <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                <span>Weekly Breakdown (Weeks 1–4)</span>
+              </button>
+              <button onclick="switchPipelineSubTab('failures')" id="btn-subtab-failures" class="pipeline-subtab px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5">
+                <i data-lucide="alert-octagon" class="w-3.5 h-3.5"></i>
+                <span>Repetitive Failures</span>
+                <span id="badge-failures-count" class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 ml-1">0</span>
+              </button>
+              <button onclick="switchPipelineSubTab('allweeks')" id="btn-subtab-allweeks" class="pipeline-subtab px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+                <span>Every Week Below Threshold</span>
+              </button>
+              <button onclick="switchPipelineSubTab('quality')" id="btn-subtab-quality" class="pipeline-subtab px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5">
+                <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                <span>Data Quality & Cleaning</span>
+              </button>
+            </div>
+
+            <!-- Subtab search -->
+            <div class="relative w-48 mb-1">
+              <i data-lucide="search" class="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+              <input type="text" id="pipeline-search-input" oninput="filterPipelineTables(this.value)" placeholder="Filter parameter..." class="w-full pl-7 pr-2.5 py-1 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#0F172A] bg-white">
+            </div>
+          </div>
+
+          <!-- SUB-VIEW 1: Parameter Status Table -->
+          <div id="subtab-content-status" class="bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-50/80 border-b border-[#EAECF0] text-[11px] font-bold text-slate-700">
+                    <th class="py-3 px-3.5 sticky left-0 bg-slate-50 z-10">Parameter</th>
+                    <th class="py-3 px-2 text-center">Sep Recall</th>
+                    <th class="py-3 px-2 text-center">Sep Spec</th>
+                    <th class="py-3 px-2 text-center">Oct Recall</th>
+                    <th class="py-3 px-2 text-center">Oct Spec</th>
+                    <th class="py-3 px-2 text-center">Nov Recall</th>
+                    <th class="py-3 px-2 text-center">Nov Spec</th>
+                    <th class="py-3 px-2 text-center">Weeks Flagged</th>
+                    <th class="py-3 px-2 text-center">False Fails</th>
+                    <th class="py-3 px-2 text-center">False Passes</th>
+                    <th class="py-3 px-2.5 text-center">Recall Status</th>
+                    <th class="py-3 px-2.5 text-center">Spec Status</th>
+                    <th class="py-3 px-2.5 text-center">Overall Status</th>
+                    <th class="py-3 px-3 min-w-[220px]">Recommended Action</th>
+                  </tr>
+                </thead>
+                <tbody id="pipeline-param-status-body" class="divide-y divide-slate-100 font-medium text-slate-800">
+                  <!-- Dynamically populated -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SUB-VIEW 2: Weekly Breakdown Table -->
+          <div id="subtab-content-weekly" class="hidden bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-50/80 border-b border-[#EAECF0] text-[11px] font-bold text-slate-700">
+                    <th class="py-3 px-3.5 sticky left-0 bg-slate-50 z-10">Parameter</th>
+                    <th class="py-3 px-2">Month</th>
+                    <th class="py-3 px-2">Week</th>
+                    <th class="py-3 px-2 text-center">True Pass</th>
+                    <th class="py-3 px-2 text-center">False Fail</th>
+                    <th class="py-3 px-2 text-center">True Fail</th>
+                    <th class="py-3 px-2 text-center">False Pass</th>
+                    <th class="py-3 px-2.5 text-center">Recall Rate</th>
+                    <th class="py-3 px-2.5 text-center">Specificity Rate</th>
+                    <th class="py-3 px-2 text-center">Judged?</th>
+                    <th class="py-3 px-2 text-center">Recall Flag</th>
+                    <th class="py-3 px-2 text-center">Spec Flag</th>
+                  </tr>
+                </thead>
+                <tbody id="pipeline-weekly-body" class="divide-y divide-slate-100 font-medium text-slate-800">
+                  <!-- Dynamically populated -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SUB-VIEW 3: Repetitive Failures Table -->
+          <div id="subtab-content-failures" class="hidden bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden">
+            <div class="p-3 border-b border-[#EAECF0] flex items-center justify-between bg-slate-50/50">
+              <span class="text-xs font-bold text-slate-700">Parameters flagged in ≥2 judged weeks or ≥2 judged months</span>
+              <div class="flex items-center gap-1.5 text-xs">
+                <button onclick="filterFailuresMetric('All')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white font-bold text-slate-800 shadow-xs" id="btn-fail-all">All</button>
+                <button onclick="filterFailuresMetric('Recall')" class="px-2.5 py-1 rounded-lg border border-transparent hover:bg-slate-100 font-medium text-slate-600" id="btn-fail-recall">Recall Only</button>
+                <button onclick="filterFailuresMetric('Specificity')" class="px-2.5 py-1 rounded-lg border border-transparent hover:bg-slate-100 font-medium text-slate-600" id="btn-fail-spec">Specificity Only</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-50/80 border-b border-[#EAECF0] text-[11px] font-bold text-slate-700">
+                    <th class="py-3 px-3.5 sticky left-0 bg-slate-50 z-10">Parameter</th>
+                    <th class="py-3 px-2">Metric</th>
+                    <th class="py-3 px-2.5">Failure Status</th>
+                    <th class="py-3 px-2 text-center">Weeks Below</th>
+                    <th class="py-3 px-2 text-center">Errors</th>
+                    <th class="py-3 px-3 min-w-[200px]">Mismatch Reason</th>
+                    <th class="py-3 px-3 min-w-[240px]">Observation & Flags</th>
+                    <th class="py-3 px-3 min-w-[220px]">Prescribed Next Step</th>
+                  </tr>
+                </thead>
+                <tbody id="pipeline-failures-body" class="divide-y divide-slate-100 font-medium text-slate-800">
+                  <!-- Dynamically populated -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SUB-VIEW 4: Every Week Below Table -->
+          <div id="subtab-content-allweeks" class="hidden bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden">
+            <div class="p-3 border-b border-[#EAECF0] bg-slate-50/50">
+              <span class="text-xs font-bold text-slate-700">Parameters that failed every judged week in a month (minimum 3 judged weeks)</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-50/80 border-b border-[#EAECF0] text-[11px] font-bold text-slate-700">
+                    <th class="py-3 px-3.5 sticky left-0 bg-slate-50 z-10">Parameter</th>
+                    <th class="py-3 px-2">Month</th>
+                    <th class="py-3 px-2">Metric</th>
+                    <th class="py-3 px-2 text-center">Weeks Below</th>
+                    <th class="py-3 px-2 text-center">Weeks Judged</th>
+                    <th class="py-3 px-2 text-center">Month Rate</th>
+                    <th class="py-3 px-2 text-center">Dispute Errors</th>
+                  </tr>
+                </thead>
+                <tbody id="pipeline-allweeks-body" class="divide-y divide-slate-100 font-medium text-slate-800">
+                  <!-- Dynamically populated -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SUB-VIEW 5: Data Quality Panel -->
+          <div id="subtab-content-quality" class="hidden space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="pipeline-quality-cards">
+              <!-- Dynamically populated -->
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs space-y-3">
+              <h3 class="text-sm font-bold text-slate-900">Unmapped Verdicts at Source</h3>
+              <p class="text-xs text-slate-500">Values that did not map to P, F, or N. Fix these directly in the source Google Sheets to improve data coverage:</p>
+              <div id="pipeline-unmapped-list" class="flex flex-wrap gap-2 pt-1">
+                <!-- Dynamically populated pills -->
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </main>
+    </div>
+
+  </div>
+
+  <!-- CALL DETAIL INSPECTION MODAL -->
+  <div id="call-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 hidden p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-[#EAECF0] overflow-hidden">
+      <!-- Modal Header -->
+      <div class="p-4 border-b border-[#EAECF0] flex items-center justify-between">
+        <div>
+          <div class="flex items-center gap-2">
+            <h3 class="text-sm font-bold text-slate-900 font-mono" id="modal-call-id">Call ID: --</h3>
+            <span id="modal-mismatch-badge" class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+              0 Disagreements
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-0.5 font-medium" id="modal-meta">Date: - | Auditor: - | AHT: -</p>
+        </div>
+        <button onclick="closeCallModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-4 overflow-y-auto space-y-4 flex-1">
+        
+        <!-- Call-Level Transcript Error Toggle -->
+        <div class="p-3 bg-slate-50 border border-[#EAECF0] rounded-xl flex items-center justify-between">
+          <div>
+            <span class="text-xs font-bold text-slate-800 block">Exclude Call Due to Transcript Error</span>
+            <p class="text-[10px] text-slate-500">Flags entire call as transcript error and excludes all its parameters.</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input type="checkbox" id="modal-toggle-call-error" onchange="toggleCallTranscriptErrorFromModal()" class="sr-only peer">
+            <div class="w-8 h-4 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#0F172A]"></div>
+          </label>
+        </div>
+
+        <!-- QA Reasoning / Feedback -->
+        <div>
+          <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Auditor Feedback / Notes</span>
+          <div class="p-3 bg-slate-50 border border-[#EAECF0] rounded-xl text-xs text-slate-700 font-medium leading-relaxed" id="modal-reasoning-text">
+            No specific feedback recorded.
+          </div>
+        </div>
+
+        <!-- Parameter Breakdown Table -->
+        <div>
+          <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">Parameters Evaluation</span>
+          <div class="border border-[#EAECF0] rounded-xl overflow-hidden">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-[#EAECF0]">
+                <tr>
+                  <th class="py-2 px-3">Parameter</th>
+                  <th class="py-2 px-3">Auto QA</th>
+                  <th class="py-2 px-3">Manual QA</th>
+                  <th class="py-2 px-3">Status</th>
+                  <th class="py-2 px-3 text-center">Transcript Error</th>
+                </tr>
+              </thead>
+              <tbody id="modal-params-body" class="divide-y divide-[#EAECF0] text-slate-700">
+                <!-- Dynamically populated -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="p-3 bg-slate-50 border-t border-[#EAECF0] flex justify-end">
+        <button onclick="closeCallModal()" class="px-3.5 py-1.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs transition">
+          Done
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADD SEGMENT MODAL -->
+  <div id="add-segment-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 hidden p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-[#EAECF0]">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-[#EAECF0]">
+        <h3 class="text-sm font-bold text-slate-900">Add New Segment</h3>
+        <button onclick="closeAddSegmentModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3.5">
+        <!-- 1. GOOGLE SHEET LINK INPUT (PRIMARY) -->
+        <div class="bg-slate-50 p-3 rounded-xl border border-[#EAECF0]">
+          <label class="block text-[11px] font-bold text-slate-800 mb-1.5 flex items-center justify-between">
+            <span class="flex items-center gap-1.5">
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i>
+              <span>Google Sheet URL</span>
+            </span>
+            <span class="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">Live Auto-Sync</span>
+          </label>
+          <div class="mb-2">
+            <label class="block text-[10px] font-semibold text-slate-500 mb-1">Quick-Select from Connected Sheets:</label>
+            <select id="quick-select-sheet-preset" onchange="handlePresetSheetChange(this.value)" class="w-full px-2.5 py-1 bg-white border border-[#EAECF0] rounded-lg text-xs text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
+              <option value="">-- Choose an existing sheet or enter custom below --</option>
+              <option value="https://docs.google.com/spreadsheets/d/1Djk5-jEOI95zB6sZdgMZZB4-69YYEktcHqeRzWfuJ0A">Presales (AUTO QA - PRESALES)</option>
+              <option value="https://docs.google.com/spreadsheets/d/1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ">O1 to O4 Sheet</option>
+              <option value="https://docs.google.com/spreadsheets/d/17pUelHxCzOBArAhB9WcOkqJPLXy-Z8ouzHYdcDxMyp4">O5 Sheet</option>
+              <option value="https://docs.google.com/spreadsheets/d/1tk_9ZS76bcVLxjEhOPbDxdP1pydDL-GhAYG2WG2Y9Ws">PC Male Sheet</option>
+              <option value="https://docs.google.com/spreadsheets/d/13tlfM9yh4ICnHNEcz3ZBwsxU7rOrVloQdpsq_GlaFIU">PC Female Sheet</option>
+            </select>
+          </div>
+          <div class="flex gap-2">
+            <input 
+              type="url" 
+              id="new-segment-sheet-url" 
+              placeholder="https://docs.google.com/spreadsheets/d/1.../edit" 
+              class="flex-1 px-3 py-1.5 bg-white border border-[#EAECF0] rounded-lg text-xs font-mono focus:outline-none focus:ring-1 focus:ring-[#0F172A]"
+            >
+            <button 
+              type="button" 
+              onclick="fetchTabsFromGoogleSheet()" 
+              id="btn-fetch-sheet-tabs"
+              class="px-3 py-1.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition shrink-0 flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <i data-lucide="download-cloud" id="fetch-tabs-icon" class="w-3.5 h-3.5"></i>
+              <span id="fetch-tabs-btn-text">Fetch Tabs</span>
+            </button>
+          </div>
+          <p id="google-sheet-status" class="text-[10px] text-slate-500 mt-1.5 font-medium"></p>
+        </div>
+
+        <!-- 2. SELECT TAB DROPDOWN -->
+        <div>
+          <label class="block text-[11px] font-bold text-slate-700 mb-1">Select Sheet Tab</label>
+          <select id="new-segment-sheet" onchange="handleTabSelected(this.value)" class="w-full px-3 py-1.5 bg-slate-50 border border-[#EAECF0] rounded-lg text-xs font-medium focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
+            <!-- Sheets list -->
+          </select>
+        </div>
+
+        <!-- 3. SEGMENT NAME -->
+        <div>
+          <label class="block text-[11px] font-bold text-slate-700 mb-1">Segment Display Name</label>
+          <input type="text" id="new-segment-name" placeholder="e.g. Presales Female, O6 Male..." class="w-full px-3 py-1.5 bg-slate-50 border border-[#EAECF0] rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
+        </div>
+
+        <!-- 4. COHORT & GENDER -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">Cohort / Category</label>
+            <input type="text" id="new-segment-category" placeholder="e.g. Presales, Month 6" class="w-full px-3 py-1.5 bg-slate-50 border border-[#EAECF0] rounded-lg text-xs focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">Gender</label>
+            <select id="new-segment-gender" class="w-full px-3 py-1.5 bg-slate-50 border border-[#EAECF0] rounded-lg text-xs focus:outline-none">
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="All">All / Blended</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 5. OPTIONAL LOCAL EXCEL FILE -->
+        <div class="pt-2 border-t border-dashed border-[#EAECF0]">
+          <label class="block text-[10px] font-bold text-slate-400 mb-1">OR UPLOAD LOCAL EXCEL FILE (.XLSX)</label>
+          <input type="file" id="new-segment-file" accept=".xlsx,.xls" onchange="handleFileUpload(this)" class="w-full text-xs text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border file:border-slate-200 file:text-xs file:font-semibold file:bg-slate-50 hover:file:bg-slate-100">
+          <p id="upload-status" class="text-[10px] text-slate-400 mt-1"></p>
+        </div>
+
+        <div class="pt-3 flex items-center justify-between border-t border-[#EAECF0]">
+          <span id="save-segment-status" class="text-xs font-semibold text-slate-600"></span>
+          <div class="flex gap-2">
+            <button onclick="closeAddSegmentModal()" class="px-3 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50">
+              Cancel
+            </button>
+            <button onclick="submitNewSegment()" id="btn-save-segment" class="px-4 py-1.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer">
+              <i data-lucide="check" class="w-3.5 h-3.5"></i>
+              <span>Save & Connect</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIVE GOOGLE SHEET SYNC MODAL -->
+  <div id="live-sheet-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 hidden p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl border border-[#EAECF0] flex flex-col max-h-[90vh]">
+      <div class="flex items-center justify-between pb-3 mb-3 border-b border-[#EAECF0]">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">Live Google Sheets Sync Manager</h3>
+            <p class="text-[11px] text-slate-500">All audit segments sync in real-time directly from these Google Sheets</p>
+          </div>
+        </div>
+        <button onclick="closeLiveSheetModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Scrollable list of connected sheets -->
+      <div id="live-sheets-container" class="space-y-3 overflow-y-auto max-h-[50vh] pr-1 py-1">
+        <!-- Rendered dynamically by checkLiveSheetStatus() -->
+      </div>
+
+      <!-- Sync Settings & Controls -->
+      <div class="pt-3 border-t border-[#EAECF0] space-y-3 mt-3">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex-1">
+            <label class="block text-[11px] font-bold text-slate-700 mb-1">Auto-Sync Frequency</label>
+            <select id="live-sync-frequency" class="w-full px-3 py-1.5 bg-slate-50 border border-[#EAECF0] rounded-lg text-xs font-medium">
+              <option value="5" selected>Every 5 Minutes (Automatic background fetch)</option>
+              <option value="15">Every 15 Minutes</option>
+              <option value="30">Every 30 Minutes</option>
+              <option value="60">Every 1 Hour</option>
+            </select>
+          </div>
+          <div class="text-right">
+            <span class="text-[10px] text-slate-400 block font-medium">Last Global Sync</span>
+            <span id="live-sync-last-time" class="text-xs font-semibold text-slate-700">Just now</span>
+          </div>
+        </div>
+
+        <p id="live-sync-status-msg" class="text-xs text-emerald-600 font-semibold min-h-[16px]"></p>
+
+        <div class="pt-2 flex items-center justify-between border-t border-slate-100">
+          <button onclick="triggerManualLiveSync()" id="btn-sync-all-modal" class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+            <i data-lucide="refresh-cw" id="modal-sync-spinner" class="w-3.5 h-3.5"></i>
+            <span>Sync All Sheets Now</span>
+          </button>
+          <div class="flex gap-2">
+            <button onclick="closeLiveSheetModal()" class="px-3.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50 cursor-pointer">
+              Close
+            </button>
+            <button onclick="saveAndSyncLiveSheets()" id="btn-save-sync-modal" class="px-4 py-1.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5">
+              <i data-lucide="check" class="w-3.5 h-3.5"></i>
+              <span>Save & Re-sync</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PIPELINE THRESHOLD & FLOORS MODAL -->
+  <div id="threshold-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 hidden p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-[#EAECF0] overflow-hidden">
+      <!-- Modal Header -->
+      <div class="p-4 border-b border-[#EAECF0] flex items-center justify-between bg-slate-50/50">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600">
+            <i data-lucide="sliders" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">Pipeline Thresholds & Evaluation Floors</h3>
+            <p class="text-[11px] text-slate-500">Traya QA Build Specification - customize targets, floors, and diagnostic rules</p>
+          </div>
+        </div>
+        <button onclick="closeThresholdModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body (Scrollable) -->
+      <div class="p-5 space-y-4 overflow-y-auto max-h-[65vh] text-xs">
+        <!-- Group 1: Primary Targets -->
+        <div>
+          <h4 class="font-bold text-slate-800 text-[11px] uppercase tracking-wider mb-2 text-indigo-700 flex items-center gap-1.5">
+            <i data-lucide="target" class="w-3.5 h-3.5"></i> Target Metrics & Flag Lines
+          </h4>
+          <div class="grid grid-cols-3 gap-3 bg-slate-50/80 p-3 rounded-xl border border-slate-200">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Recall Target (%)</label>
+              <input type="number" step="1" min="1" max="100" id="cfg-recall-threshold" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: 90%</span>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Specificity Target (%)</label>
+              <input type="number" step="1" min="1" max="100" id="cfg-spec-threshold" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: 80%</span>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Flag Tolerance (pp)</label>
+              <input type="number" step="0.5" min="0" max="20" id="cfg-tolerance-pp" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Flags below Target - Tolerance</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group 2: Volume Floors -->
+        <div>
+          <h4 class="font-bold text-slate-800 text-[11px] uppercase tracking-wider mb-2 text-slate-700 flex items-center gap-1.5">
+            <i data-lucide="layers" class="w-3.5 h-3.5"></i> Judged Weeks & Base Volume Floors
+          </h4>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50/80 p-3 rounded-xl border border-slate-200">
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Week Floor: Pass</label>
+              <input type="number" step="1" min="1" id="cfg-week-floor-p" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: 10 calls</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Week Floor: Fail</label>
+              <input type="number" step="1" min="1" id="cfg-week-floor-f" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: 5 calls</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Base Floor: Pass</label>
+              <input type="number" step="1" min="1" id="cfg-base-floor-p" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: 30 calls</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Base Floor: Fail</label>
+              <input type="number" step="1" min="1" id="cfg-base-floor-f" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: 15 calls</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Group 3: Repetitive & Diagnostic Rules -->
+        <div>
+          <h4 class="font-bold text-slate-800 text-[11px] uppercase tracking-wider mb-2 text-rose-700 flex items-center gap-1.5">
+            <i data-lucide="alert-octagon" class="w-3.5 h-3.5"></i> Repetitive & Diagnostic Criteria
+          </h4>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50/80 p-3 rounded-xl border border-slate-200">
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Repetitive Red Weeks</label>
+              <input type="number" step="1" min="1" id="cfg-rep-weeks" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 2 weeks</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Repetitive Red Months</label>
+              <input type="number" step="1" min="1" id="cfg-rep-months" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 2 months</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">All Weeks Min Judged</label>
+              <input type="number" step="1" min="1" id="cfg-allweeks-min" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 3 weeks</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Worsening Drop (pp)</label>
+              <input type="number" step="1" min="1" id="cfg-worsening-drop" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 3pp</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Over-Corrected Recall Gain (pp)</label>
+              <input type="number" step="1" min="1" id="cfg-overcorr-gain" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 5pp</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Over-Corrected Spec Drop (pp)</label>
+              <input type="number" step="1" min="1" id="cfg-overcorr-drop" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 20pp</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Auditor Min Errors</label>
+              <input type="number" step="1" min="1" id="cfg-auditor-errors" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 15 errors</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Auditor Error Share (%)</label>
+              <input type="number" step="1" min="1" max="100" id="cfg-auditor-share" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 40%</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Auditor Audit Ratio</label>
+              <input type="number" step="0.1" min="1" id="cfg-auditor-ratio" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 2.0x share</span>
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-slate-700 mb-1">Burst Top-2 Weeks Share (%)</label>
+              <input type="number" step="1" min="1" max="100" id="cfg-burst-share" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-800">
+              <span class="text-[10px] text-slate-400 mt-0.5 block">Default: ≥ 60%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="p-4 border-t border-[#EAECF0] flex items-center justify-between bg-slate-50/50">
+        <button onclick="resetThresholdsToDefault()" class="px-3 py-1.5 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition flex items-center gap-1.5">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+          <span>Reset to Default</span>
+        </button>
+        <div class="flex items-center gap-2">
+          <button onclick="closeThresholdModal()" class="px-3.5 py-1.5 border border-slate-200 text-slate-600 hover:bg-slate-100 rounded-lg text-xs font-semibold transition">
+            Cancel
+          </button>
+          <button onclick="saveThresholds()" class="px-4 py-1.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition shadow-xs flex items-center gap-1.5">
+            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+            <span>Save & Apply</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
