@@ -1,7 +1,7 @@
 {
   "url": "https://docs.google.com/spreadsheets/d/1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ/edit",
   "sheetId": "1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ",
-  "lastSyncedAt": "2026-11-30T10:55:03.359Z",
+  "lastSyncedAt": "2026-11-30T11:15:04.915Z",
   "autoSyncMinutes": 5,
   "connected": true,
   "syncedSheets": [
@@ -15,25 +15,25 @@
       "id": "o5",
       "name": "CRM AUTO QA AUDIT - O5",
       "status": "ok",
-      "bytes": 649639
+      "bytes": 650792
     },
     {
       "id": "pc_male",
       "name": "CRM auto QA - PC Male",
       "status": "ok",
-      "bytes": 9664076
+      "bytes": 9678894
     },
     {
       "id": "pc_female",
       "name": "CRM AUTO QA PC FEMALE",
       "status": "ok",
-      "bytes": 5108503
+      "bytes": 5117687
     },
     {
       "id": "presales",
       "name": "AUTO QA - PRESALES",
-      "status": "error",
-      "error": "Command failed: gsheets readonly export 1Djk5-jEOI95zB6sZdgMZZB4-69YYEktcHqeRzWfuJ0A \"C:\\Users\\Admin\\.gemini\\antigravity\\scratch\\crm-audit-dashboard\\downloads\\Presales.xlsx\" --format xlsx"
+      "status": "ok",
+      "bytes": 677971
     }
   ]
 }

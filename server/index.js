@@ -284,6 +284,12 @@ app.use((req, res, next) => {
   next();
 });
 
+if (require.main === module) {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`CRM Audit API server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
 // Background Auto-sync timer every 5 minutes across all live Google Sheets
 setInterval(async () => {
   try {
@@ -295,7 +301,7 @@ setInterval(async () => {
   }
 }, 5 * 60 * 1000); // Check every 5 minutes
 
-// Initial live background sync 2 seconds after server start
+// Initial live background sync 30 seconds after server start
 setTimeout(async () => {
   try {
     console.log(`[Auto-Sync] Running initial live sync across all Google Sheets...`);
@@ -304,12 +310,6 @@ setTimeout(async () => {
   } catch (e) {
     console.warn(`[Auto-Sync] Initial live sync notice:`, e.message);
   }
-}, 2000);
-
-if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`CRM Audit API server running on http://localhost:${PORT}`);
-  });
-}
+}, 30000);
 
 module.exports = app;
