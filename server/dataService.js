@@ -177,6 +177,10 @@ class CRMDataService {
         const map = new Map();
         for (const [id, seg] of Object.entries(data)) {
           if (seg && seg.calls && seg.calls.length > 0) {
+            if (seg.filePath) {
+              const fileName = seg.filePath.split(/[/\\]/).pop();
+              seg.filePath = path.join(__dirname, "..", "downloads", fileName);
+            }
             map.set(id, seg);
           }
         }
@@ -192,6 +196,10 @@ class CRMDataService {
         const map = new Map();
         for (const [id, seg] of Object.entries(data)) {
           if (seg && seg.calls && seg.calls.length > 0) {
+            if (seg.filePath) {
+              const fileName = seg.filePath.split(/[/\\]/).pop();
+              seg.filePath = path.join(__dirname, "..", "downloads", fileName);
+            }
             map.set(id, seg);
           }
         }

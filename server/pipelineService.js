@@ -185,10 +185,10 @@ class PipelineService {
       throw new Error(`Segment "${segmentId}" not found`);
     }
 
-    // Resolve underlying worksheet
+    // Resolve underlying worksheet with cross-platform path resolution
     const sheetName = seg.sheetName;
-    const defaultProjectFile = path.join(__dirname, "..", "downloads", "crm_audit_o1_to_o4.xlsx");
-    const filePath = seg.filePath || defaultProjectFile;
+    const fileName = seg.filePath ? seg.filePath.split(/[/\\]/).pop() : "crm_audit_o1_to_o4.xlsx";
+    const filePath = path.join(__dirname, "..", "downloads", fileName);
 
     let wb = null;
     if (filePath && fs.existsSync(filePath)) {
