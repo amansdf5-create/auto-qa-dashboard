@@ -127,6 +127,7 @@ class CRMDataService {
     this.overrides = this.loadOverrides();
     this.customSegments = this.loadCustomSegments();
     this.liveConfig = this.loadLiveConfig();
+    this.isSyncing = false;
     
     // 1. Try instant load from persistent compact gzip cache (zero blank screen, < 500ms, < 40MB RAM)
     const cacheLoaded = this.loadParsedCache();
@@ -264,114 +265,127 @@ class CRMDataService {
   }
 
   async syncAllLiveSheets() {
-    const liveSheets = [
-      {
-        id: "o1_to_o4",
-        name: "CRM audit sheet - O1 to O4",
-        sheetId: "1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ",
-        filePath: PROJECT_WORKBOOK_PATH
-      },
-      {
-        id: "o5",
-        name: "CRM AUTO QA AUDIT - O5",
-        sheetId: "17pUelHxCzOBArAhB9WcOkqJPLXy-Z8ouzHYdcDxMyp4",
-        filePath: O5_FILE_PATH
-      },
-      {
-        id: "pc_male",
-        name: "CRM auto QA - PC Male",
-        sheetId: "1tk_9ZS76bcVLxjEhOPbDxdP1pydDL-GhAYG2WG2Y9Ws",
-        filePath: PC_MALE_FILE_PATH
-      },
-      {
-        id: "pc_female",
-        name: "CRM AUTO QA PC FEMALE",
-        sheetId: "13tlfM9yh4ICnHNEcz3ZBwsxU7rOrVloQdpsq_GlaFIU",
-        filePath: PC_FEMALE_FILE_PATH
-      },
-      {
-        id: "presales",
-        name: "AUTO QA - PRESALES",
-        sheetId: "1Djk5-jEOI95zB6sZdgMZZB4-69YYEktcHqeRzWfuJ0A",
-        filePath: PRESALES_FILE_PATH
-      }
-    ];
-
-    // Also include any user-added custom segments with Google Sheet URLs
-    for (const cust of this.customSegments) {
-      if (cust.sheetUrl && cust.filePath) {
-        const match = cust.sheetUrl.match(/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
-        if (match && match[1]) {
-          const sheetId = match[1];
-          if (!liveSheets.some(s => s.sheetId === sheetId)) {
-            liveSheets.push({
-              id: cust.id,
-              name: cust.name,
-              sheetId: sheetId,
-              filePath: cust.filePath
-            });
-          }
-        }
-      }
+    if (this.isSyncing) {
+      console.log("[LiveSync] Sync already running in background, skipping duplicate run.");
+      return { success: false, reason: "sync_in_progress" };
     }
+    this.isSyncing = true;
 
-    const results = [];
-    for (const sheet of liveSheets) {
-      const exportUrl = `https://docs.google.com/spreadsheets/d/${sheet.sheetId}/export?format=xlsx`;
-      try {
-        console.log(`[LiveSync] Downloading latest ${sheet.name} from Google Sheets...`);
-        const res = await fetch(exportUrl, {
-          headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
-          redirect: "follow"
-        });
-        if (res.ok) {
-          const buffer = Buffer.from(await res.arrayBuffer());
-          fs.writeFileSync(sheet.filePath, buffer);
-          console.log(`[LiveSync] Successfully saved ${sheet.name} (${buffer.length} bytes) to ${sheet.filePath}`);
-          results.push({ id: sheet.id, name: sheet.name, status: "ok", bytes: buffer.length });
-        } else {
-          console.warn(`[LiveSync] HTTP ${res.status} for ${sheet.name}. Attempting gsheets CLI export fallback...`);
-          try {
-            const { execSync } = require("child_process");
-            execSync(`gsheets readonly export ${sheet.sheetId} "${sheet.filePath}" --format xlsx`, { shell: "powershell.exe", stdio: "ignore" });
-            if (fs.existsSync(sheet.filePath)) {
-              const bytes = fs.statSync(sheet.filePath).size;
-              console.log(`[LiveSync] CLI export succeeded for ${sheet.name} (${bytes} bytes)`);
-              results.push({ id: sheet.id, name: sheet.name, status: "ok", bytes });
-            } else {
-              results.push({ id: sheet.id, name: sheet.name, status: "error", code: res.status });
+    try {
+      const liveSheets = [
+        {
+          id: "o1_to_o4",
+          name: "CRM audit sheet - O1 to O4",
+          sheetId: "1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ",
+          filePath: PROJECT_WORKBOOK_PATH
+        },
+        {
+          id: "o5",
+          name: "CRM AUTO QA AUDIT - O5",
+          sheetId: "17pUelHxCzOBArAhB9WcOkqJPLXy-Z8ouzHYdcDxMyp4",
+          filePath: O5_FILE_PATH
+        },
+        {
+          id: "pc_male",
+          name: "CRM auto QA - PC Male",
+          sheetId: "1tk_9ZS76bcVLxjEhOPbDxdP1pydDL-GhAYG2WG2Y9Ws",
+          filePath: PC_MALE_FILE_PATH
+        },
+        {
+          id: "pc_female",
+          name: "CRM AUTO QA PC FEMALE",
+          sheetId: "13tlfM9yh4ICnHNEcz3ZBwsxU7rOrVloQdpsq_GlaFIU",
+          filePath: PC_FEMALE_FILE_PATH
+        },
+        {
+          id: "presales",
+          name: "AUTO QA - PRESALES",
+          sheetId: "1Djk5-jEOI95zB6sZdgMZZB4-69YYEktcHqeRzWfuJ0A",
+          filePath: PRESALES_FILE_PATH
+        }
+      ];
+
+      for (const cust of this.customSegments) {
+        if (cust.sheetUrl && cust.filePath) {
+          const match = cust.sheetUrl.match(/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+          if (match && match[1]) {
+            const sheetId = match[1];
+            if (!liveSheets.some(s => s.sheetId === sheetId)) {
+              liveSheets.push({
+                id: cust.id,
+                name: cust.name,
+                sheetId: sheetId,
+                filePath: cust.filePath
+              });
             }
-          } catch (cliErr) {
-            console.error(`[LiveSync] CLI export failed for ${sheet.name}:`, cliErr.message);
-            results.push({ id: sheet.id, name: sheet.name, status: "error", error: cliErr.message });
           }
         }
-      } catch (err) {
-        console.error(`[LiveSync] Network error for ${sheet.name}:`, err.message);
-        results.push({ id: sheet.id, name: sheet.name, status: "error", error: err.message });
       }
+
+      const results = [];
+      const updatedFiles = [];
+
+      for (const sheet of liveSheets) {
+        const exportUrl = `https://docs.google.com/spreadsheets/d/${sheet.sheetId}/export?format=xlsx`;
+        try {
+          console.log(`[LiveSync] Checking ${sheet.name} from Google Sheets...`);
+          const res = await fetch(exportUrl, {
+            headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+            redirect: "follow"
+          });
+          if (res.ok) {
+            const buffer = Buffer.from(await res.arrayBuffer());
+            let hasChanged = true;
+            if (fs.existsSync(sheet.filePath)) {
+              const prev = fs.readFileSync(sheet.filePath);
+              if (prev.length === buffer.length && prev.equals(buffer)) {
+                hasChanged = false;
+              }
+            }
+            if (hasChanged) {
+              fs.writeFileSync(sheet.filePath, buffer);
+              console.log(`[LiveSync] Successfully saved updated ${sheet.name} (${buffer.length} bytes) to ${sheet.filePath}`);
+              if (!updatedFiles.includes(sheet.filePath)) {
+                updatedFiles.push(sheet.filePath);
+              }
+            } else {
+              console.log(`[LiveSync] ${sheet.name} content unchanged.`);
+            }
+            results.push({ id: sheet.id, name: sheet.name, status: "ok", bytes: buffer.length, changed: hasChanged });
+          } else {
+            console.warn(`[LiveSync] Notice: HTTP ${res.status} for ${sheet.name}. Using cached data.`);
+            results.push({ id: sheet.id, name: sheet.name, status: "cached", code: res.status });
+          }
+        } catch (err) {
+          console.error(`[LiveSync] Network error for ${sheet.name}:`, err.message);
+          results.push({ id: sheet.id, name: sheet.name, status: "cached", error: err.message });
+        }
+      }
+
+      // Only parse files that were actually newly downloaded and changed
+      if (updatedFiles.length > 0) {
+        console.log(`[LiveSync] Re-parsing ${updatedFiles.length} updated file(s) with sheet-level memory isolation...`);
+        this.loadWorkbook(DEFAULT_FILE_PATH, updatedFiles);
+      } else {
+        console.log(`[LiveSync] All files unchanged. Existing memory cache retained at 0 extra RAM.`);
+      }
+
+      const now = new Date().toISOString();
+      this.liveConfig.lastSyncedAt = now;
+      this.liveConfig.connected = true;
+      this.liveConfig.syncedSheets = results;
+      this.saveLiveConfig();
+
+      return {
+        success: true,
+        lastSyncedAt: now,
+        syncedSheets: results,
+        segmentsLoaded: this.segments.size,
+        updatedFilesCount: updatedFiles.length
+      };
+    } finally {
+      this.isSyncing = false;
     }
-
-    // Invalidate cached workbooks so new data is read from disk
-    if (this.fileWorkbooks) {
-      this.fileWorkbooks.clear();
-    }
-
-    // Reload all segments into memory
-    this.loadWorkbook(DEFAULT_FILE_PATH);
-
-    const now = new Date().toISOString();
-    this.liveConfig.lastSyncedAt = now;
-    this.liveConfig.connected = true;
-    this.liveConfig.syncedSheets = results;
-    this.saveLiveConfig();
-
-    return {
-      success: true,
-      lastSyncedAt: now,
-      syncedSheets: results,
-      segmentsLoaded: this.segments.size
-    };
   }
 
   async syncFromLiveGoogleSheet(url = null) {
@@ -434,8 +448,8 @@ class CRMDataService {
     return null;
   }
 
-  loadWorkbook(filePath) {
-    console.log(`[Workbook] Parsing workbooks sequentially...`);
+  loadWorkbook(filePath, targetFiles = null) {
+    console.log(`[Workbook] Parsing sheets with memory isolation...`);
     
     // Default built-in segment definitions
     const defaultDefs = [
@@ -455,9 +469,7 @@ class CRMDataService {
       { id: "presales-male-oct", name: "Presales Male (Oct)", sheetName: "Presales - Male", filePath: PRESALES_FILE_PATH, category: "Presales", gender: "Male" }
     ];
 
-    const newSegments = new Map();
-
-    // Group definitions by file so we open ONE file at a time, parse its sheets, and immediately free memory
+    // Group definitions by file
     const fileGroups = new Map();
     for (const def of defaultDefs) {
       const f = def.filePath || filePath;
@@ -470,30 +482,44 @@ class CRMDataService {
       fileGroups.get(f).push(cust);
     }
 
+    let parsedCount = 0;
     for (const [fPath, defs] of fileGroups.entries()) {
+      if (targetFiles && !targetFiles.includes(fPath)) {
+        continue;
+      }
       if (!fs.existsSync(fPath)) {
         console.warn(`[Workbook] File does not exist: ${fPath}`);
         continue;
       }
-      try {
-        console.log(`[Workbook] Parsing ${defs.length} segments sequentially from: ${path.basename(fPath)}`);
-        let wb = XLSX.readFile(fPath, { cellFormula: false, cellDates: true });
-        for (const def of defs) {
+      console.log(`[Workbook] Reading ${defs.length} segments from ${path.basename(fPath)} sheet-by-sheet...`);
+      for (const def of defs) {
+        try {
+          // Read ONLY this sheet into memory to keep heap strictly < 80MB
+          let wb = XLSX.readFile(fPath, {
+            sheets: [def.sheetName],
+            cellFormula: false,
+            cellHTML: false,
+            cellStyles: false,
+            sheetStubs: false,
+            bookDeps: false,
+            bookFiles: false,
+            bookVBA: false
+          });
           const parsed = this.parseSheet(def.sheetName, fPath, def, wb);
           if (parsed) {
-            newSegments.set(def.id, parsed);
+            this.segments.set(def.id, parsed);
+            parsedCount++;
           }
+          wb = null; // Immediately release AST memory
+        } catch (err) {
+          console.error(`[Workbook] Error parsing sheet "${def.sheetName}" from ${path.basename(fPath)}:`, err.message);
         }
-        wb = null; // Release memory immediately
-      } catch (err) {
-        console.error(`[Workbook] Error processing ${fPath}:`, err.message);
       }
     }
 
-    if (newSegments.size > 0) {
-      this.segments = newSegments;
+    if (parsedCount > 0) {
       this.saveParsedCache();
-      console.log(`[Workbook] Successfully initialized and cached ${this.segments.size} segments.`);
+      console.log(`[Workbook] Successfully parsed and cached ${parsedCount} segments (Total in memory: ${this.segments.size}).`);
     }
   }
 
@@ -503,7 +529,16 @@ class CRMDataService {
     if (!wb) {
       try {
         if (fs.existsSync(filePath)) {
-          wb = XLSX.readFile(filePath, { cellFormula: false, cellDates: true });
+          wb = XLSX.readFile(filePath, {
+            sheets: [sheetName],
+            cellFormula: false,
+            cellHTML: false,
+            cellStyles: false,
+            sheetStubs: false,
+            bookDeps: false,
+            bookFiles: false,
+            bookVBA: false
+          });
           shouldNullify = true;
         }
       } catch (e) {

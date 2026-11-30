@@ -1,39 +1,42 @@
 {
   "url": "https://docs.google.com/spreadsheets/d/1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ/edit",
   "sheetId": "1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ",
-  "lastSyncedAt": "2026-11-30T11:15:04.915Z",
+  "lastSyncedAt": "2026-11-30T12:00:25.589Z",
   "autoSyncMinutes": 5,
   "connected": true,
   "syncedSheets": [
     {
       "id": "o1_to_o4",
       "name": "CRM audit sheet - O1 to O4",
-      "status": "error",
-      "error": "Command failed: gsheets readonly export 1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ \"C:\\Users\\Admin\\.gemini\\antigravity\\scratch\\crm-audit-dashboard\\downloads\\crm_audit_o1_to_o4.xlsx\" --format xlsx"
+      "status": "cached",
+      "code": 401
     },
     {
       "id": "o5",
       "name": "CRM AUTO QA AUDIT - O5",
       "status": "ok",
-      "bytes": 650792
+      "bytes": 651958,
+      "changed": true
     },
     {
       "id": "pc_male",
       "name": "CRM auto QA - PC Male",
       "status": "ok",
-      "bytes": 9678894
+      "bytes": 9671114,
+      "changed": true
     },
     {
       "id": "pc_female",
       "name": "CRM AUTO QA PC FEMALE",
       "status": "ok",
-      "bytes": 5117687
+      "bytes": 5108182,
+      "changed": true
     },
     {
       "id": "presales",
       "name": "AUTO QA - PRESALES",
-      "status": "ok",
-      "bytes": 677971
+      "status": "cached",
+      "code": 401
     }
   ]
 }

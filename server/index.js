@@ -295,21 +295,10 @@ setInterval(async () => {
   try {
     console.log(`[Auto-Sync] Auto-fetching latest live Google Sheet data across all sheets...`);
     await dataService.syncAllLiveSheets();
-    console.log(`[Auto-Sync] All live Google Sheets updated successfully at ${new Date().toISOString()}`);
+    console.log(`[Auto-Sync] All live Google Sheets check finished at ${new Date().toISOString()}`);
   } catch (e) {
     console.error(`[Auto-Sync] Error syncing live sheets:`, e.message);
   }
 }, 5 * 60 * 1000); // Check every 5 minutes
-
-// Initial live background sync 30 seconds after server start
-setTimeout(async () => {
-  try {
-    console.log(`[Auto-Sync] Running initial live sync across all Google Sheets...`);
-    await dataService.syncAllLiveSheets();
-    console.log(`[Auto-Sync] Initial live sync completed.`);
-  } catch (e) {
-    console.warn(`[Auto-Sync] Initial live sync notice:`, e.message);
-  }
-}, 30000);
 
 module.exports = app;
