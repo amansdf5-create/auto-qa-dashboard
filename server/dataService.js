@@ -448,7 +448,7 @@ class CRMDataService {
     return null;
   }
 
-  loadWorkbook(filePath, targetFiles = null) {
+  loadWorkbook(filePath = DEFAULT_FILE_PATH, targetFiles = null) {
     console.log(`[Workbook] Parsing sheets with memory isolation...`);
     
     // Default built-in segment definitions
@@ -719,7 +719,7 @@ class CRMDataService {
         hasAnyTranscriptError = Boolean(this.overrides[callOverrideKey]);
       }
 
-      // Verify the call has actually been audited (at least 3 parameter cells filled)
+      // Verify the call has actually been audited (at least 1 parameter cell filled)
       let evalCount = 0;
       for (const p of validParams) {
         const aRaw = row[p.autoCol];
@@ -729,7 +729,7 @@ class CRMDataService {
           evalCount++;
         }
       }
-      if (evalCount < 3) continue;
+      if (evalCount < 1) continue;
 
       calls.push({
         id: callId,
@@ -760,10 +760,17 @@ class CRMDataService {
 
   normalizeStatus(val) {
     if (val === undefined || val === null || val === "") return "na";
-    const s = String(val).trim().toLowerCase();
-    if (s === "pass" || s === "p" || s === "true" || s === "1" || s === "c") return "pass";
-    if (s === "fail" || s === "f" || s === "false" || s === "0" || s === "nc") return "fail";
-    if (s === "na" || s === "n/a" || s === "null" || s === "-") return "na";
+    let s = String(val).trim().toLowerCase();
+    s = s.split("(")[0].trim();
+    if (s === "pass" || s === "p" || /^p[ase]{2,}$/.test(s) || s === "p-ass" || s === "pace" || s === "true" || s === "1" || s === "c") {
+      return "pass";
+    }
+    if (s === "fail" || s === "f" || /^f[aisl]{1,5}$/.test(s) || s === "false" || s === "0" || s === "nc") {
+      return "fail";
+    }
+    if (s === "na" || s === "naa" || s === "n/a" || s === "n a" || s === "ma" || s === "n" || s === "null" || s === "-") {
+      return "na";
+    }
     return s;
   }
 
