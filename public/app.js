@@ -160,7 +160,7 @@ async function startApp() {
       if (activeSeg.sheetUrl) {
         sheetBadge.href = activeSeg.sheetUrl;
         sheetBadge.classList.remove("hidden");
-        if (sheetText) sheetText.innerText = `${activeSeg.name} Sheet ↗`;
+        if (sheetText) sheetText.innerText = `${activeSeg.name} Sheet`;
       } else {
         sheetBadge.classList.add("hidden");
       }
@@ -347,7 +347,7 @@ async function switchSegment(segmentId) {
       if (seg.sheetUrl) {
         sheetBadge.href = seg.sheetUrl;
         sheetBadge.classList.remove("hidden");
-        if (sheetText) sheetText.innerText = `${seg.name} Sheet ↗`;
+        if (sheetText) sheetText.innerText = `${seg.name} Sheet`;
       } else {
         sheetBadge.classList.add("hidden");
       }
@@ -918,17 +918,17 @@ function renderAuditorMiniTable(auditors) {
     const initials = a.auditor.split(" ").map(w => w[0]).join("").substring(0, 2).toUpperCase() || "QA";
     return `
       <tr class="hover:bg-slate-50 transition cursor-pointer" onclick="filterByAuditor(${jsArg(a.auditor)})" title="Filter by ${esc(a.auditor)}">
-        <td class="py-2.5 flex items-center gap-2">
-          <div class="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-bold text-[10px] flex items-center justify-center shrink-0">
+        <td class="py-2 pr-1.5 flex items-center gap-1.5">
+          <div class="w-5 h-5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-bold text-[10px] flex items-center justify-center shrink-0">
             ${esc(initials)}
           </div>
-          <span class="font-bold text-xs text-slate-900 truncate max-w-[110px]">${esc(a.auditor)}</span>
+          <span class="font-bold text-xs text-slate-900 truncate max-w-[90px]">${esc(a.auditor)}</span>
         </td>
-        <td class="py-2.5 text-right font-medium text-slate-600 text-xs">${a.totalCalls}</td>
-        <td class="py-2.5 text-right font-bold text-slate-900 text-xs">${a.accuracyRate}%</td>
-        <td class="py-2.5 text-right font-semibold text-indigo-700 text-xs">${a.recallRate !== null ? a.recallRate + '%' : 'N/A'}</td>
-        <td class="py-2.5 text-right font-semibold text-amber-700 text-xs">${a.specificityRate !== null ? a.specificityRate + '%' : 'N/A'}</td>
-        <td class="py-2.5 text-right text-xs">
+        <td class="py-2 px-1 text-right font-medium text-slate-600 text-[11px] tabular-nums whitespace-nowrap">${a.totalCalls}</td>
+        <td class="py-2 px-1 text-right font-bold text-slate-900 text-[11px] tabular-nums whitespace-nowrap">${a.accuracyRate}%</td>
+        <td class="py-2 px-1 text-right font-semibold text-indigo-700 text-[11px] tabular-nums whitespace-nowrap">${a.recallRate !== null ? a.recallRate + '%' : 'N/A'}</td>
+        <td class="py-2 px-1 text-right font-semibold text-amber-700 text-[11px] tabular-nums whitespace-nowrap">${a.specificityRate !== null ? a.specificityRate + '%' : 'N/A'}</td>
+        <td class="py-2 pl-1 text-right text-[11px] tabular-nums whitespace-nowrap">
           <span class="font-bold ${a.disagreements > 0 ? 'text-rose-600' : 'text-slate-400'}">${a.disagreements}</span>
         </td>
       </tr>
@@ -1069,30 +1069,27 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
   if (isCompact) {
     return `
       <div class="p-3 bg-white hover:bg-slate-50 border border-[#EAECF0] rounded-xl flex items-center justify-between gap-3 transition">
-        <div class="flex items-center gap-2.5 min-w-0">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
           <span class="w-6 h-6 rounded-md bg-slate-100 text-slate-600 font-bold text-[11px] flex items-center justify-center shrink-0">
             #${String(rank).padStart(2, '0')}
           </span>
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 min-w-0">
               <h4 class="font-bold text-xs text-slate-900 truncate" title="${esc(p.name)}">${esc(p.name)}</h4>
-              <span class="px-1.5 py-0.2 rounded text-[10px] font-bold border ${statusBadgeClass}">
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 whitespace-nowrap ${statusBadgeClass}">
                 ${esc(statusLabel)}
               </span>
             </div>
-            <div class="flex items-center gap-2 mt-0.5 text-[10px] text-slate-500 font-medium">
-              <span>Recall: <strong class="text-indigo-700 font-bold">${recallVal !== null ? recallVal + '%' : 'N/A'}</strong></span>
-              <span>•</span>
-              <span>Spec: <strong class="text-amber-700 font-bold">${specVal !== null ? specVal + '%' : 'N/A'}</strong></span>
-              <span>•</span>
-              <span>Acc: <strong class="text-slate-800 font-bold">${isZeroEval ? 'N/A' : p.accuracy + '%'}</strong></span>
-              <span>•</span>
-              <span>NA Acc: <strong class="text-slate-600 font-bold">${p.nacc !== null ? p.nacc + '%' : 'N/A'}</strong></span>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[10px] text-slate-500 font-medium">
+              <span class="whitespace-nowrap">Recall: <strong class="text-indigo-700 font-bold">${recallVal !== null ? recallVal + '%' : 'N/A'}</strong></span>
+              <span class="whitespace-nowrap">Spec: <strong class="text-amber-700 font-bold">${specVal !== null ? specVal + '%' : 'N/A'}</strong></span>
+              <span class="whitespace-nowrap">Acc: <strong class="text-slate-800 font-bold">${isZeroEval ? 'N/A' : p.accuracy + '%'}</strong></span>
+              <span class="whitespace-nowrap">NA Acc: <strong class="text-slate-600 font-bold">${p.nacc !== null ? p.nacc + '%' : 'N/A'}</strong></span>
             </div>
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <button onclick="filterByParameter(${jsArg(p.name)})" class="px-2 py-1 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-700 text-[10px] font-bold transition flex items-center gap-1 shadow-xs">
+          <button onclick="filterByParameter(${jsArg(p.name)})" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-700 text-[10px] font-bold transition flex items-center gap-1 shadow-xs whitespace-nowrap">
             <span>${p.disagreements} Mismatches</span>
             <i data-lucide="chevron-right" class="w-3 h-3"></i>
           </button>
@@ -1101,24 +1098,24 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
     `;
   }
 
-  // Full Detailed Card for Vertical Accuracy View
+  // Full Detailed Card for Vertical Accuracy View (Spacious 2-row grid prevents any overlap)
+  const totalAudits = p.truePass + p.trueFail + p.falseFail + p.falsePass + p.trueNA + p.falseNA;
   return `
     <div class="p-4 bg-white hover:border-slate-300 border border-[#EAECF0] rounded-xl transition shadow-xs">
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        
-        <!-- Parameter Title and Rank -->
-        <div class="flex items-start gap-3 min-w-[240px] max-w-sm">
+      <!-- Top Row: Rank, Parameter Title, Badges & Action -->
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex items-start gap-3 min-w-0 flex-1">
           <span class="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs flex items-center justify-center shrink-0">
             #${String(rank).padStart(2, '0')}
           </span>
-          <div>
-            <h4 class="font-bold text-xs text-slate-900 leading-snug">${esc(p.name)}</h4>
-            <div class="flex items-center gap-2 mt-1">
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${statusBadgeClass}">
+          <div class="min-w-0">
+            <h4 class="font-bold text-sm text-slate-900 leading-snug break-words">${esc(p.name)}</h4>
+            <div class="flex flex-wrap items-center gap-2 mt-1.5">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold border whitespace-nowrap ${statusBadgeClass}">
                 ${esc(statusLabel)}
               </span>
               ${p.transcriptErrors > 0 ? `
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1">
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1 whitespace-nowrap">
                   <i data-lucide="file-warning" class="w-3 h-3"></i>
                   <span>${p.transcriptErrors} error${p.transcriptErrors > 1 ? 's' : ''}</span>
                 </span>
@@ -1127,15 +1124,27 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
           </div>
         </div>
 
+        <button 
+          onclick="filterByParameter(${jsArg(p.name)})" 
+          class="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-slate-400 hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition flex items-center gap-1.5 shadow-xs shrink-0 whitespace-nowrap cursor-pointer"
+          title="Inspect calls with mismatches on ${esc(p.name)}"
+        >
+          <i data-lucide="filter" class="w-3 h-3 text-slate-400"></i>
+          <span>${p.disagreements} Mismatches</span>
+        </button>
+      </div>
+
+      <!-- Bottom Row: Metrics Grid (Left) + Confusion Matrix Pills (Right) -->
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-3 mt-3 border-t border-slate-100">
+        
         <!-- Primary Focus: Recall & Specificity Dual Indicators -->
-        <div class="flex-1 max-w-sm">
-          <div class="grid grid-cols-2 gap-2 mb-1.5">
-            
+        <div class="lg:w-[350px] shrink-0 space-y-2">
+          <div class="grid grid-cols-2 gap-2.5">
             <!-- Recall Metric -->
-            <div class="bg-indigo-50/60 border border-indigo-100 p-2 rounded-lg">
-              <div class="flex items-center justify-between text-[10px] font-bold mb-1">
-                <span class="text-indigo-900 uppercase tracking-wider">Recall</span>
-                <span class="text-indigo-700 font-bold">${recallVal !== null ? recallVal + '%' : 'N/A'}</span>
+            <div class="bg-indigo-50/70 border border-indigo-100 px-3 py-2 rounded-lg min-w-0">
+              <div class="flex items-center justify-between gap-2 text-[11px] font-bold mb-1.5 whitespace-nowrap">
+                <span class="text-indigo-900 uppercase tracking-wider text-[10px]">Recall</span>
+                <span class="text-indigo-700 font-bold tabular-nums">${recallVal !== null ? recallVal + '%' : 'N/A'}</span>
               </div>
               <div class="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
                 <div class="h-full bg-indigo-600 rounded-full" style="width: ${recallVal !== null ? recallVal : 0}%"></div>
@@ -1143,61 +1152,48 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
             </div>
 
             <!-- Specificity Metric -->
-            <div class="bg-amber-50/60 border border-amber-100 p-2 rounded-lg">
-              <div class="flex items-center justify-between text-[10px] font-bold mb-1">
-                <span class="text-amber-900 uppercase tracking-wider">Specificity</span>
-                <span class="text-amber-700 font-bold">${specVal !== null ? specVal + '%' : 'N/A'}</span>
+            <div class="bg-amber-50/70 border border-amber-100 px-3 py-2 rounded-lg min-w-0">
+              <div class="flex items-center justify-between gap-2 text-[11px] font-bold mb-1.5 whitespace-nowrap">
+                <span class="text-amber-900 uppercase tracking-wider text-[10px]">Specificity</span>
+                <span class="text-amber-700 font-bold tabular-nums">${specVal !== null ? specVal + '%' : 'N/A'}</span>
               </div>
               <div class="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden">
                 <div class="h-full bg-amber-500 rounded-full" style="width: ${specVal !== null ? specVal : 0}%"></div>
               </div>
             </div>
-
           </div>
 
           <!-- Secondary Line: Accuracy, NA Acc & Balanced Score -->
-          <div class="flex items-center justify-between text-[10px] text-slate-500 font-medium px-0.5">
-            <span>Accuracy: <strong class="text-slate-800 font-bold">${isZeroEval ? 'N/A' : p.accuracy + '%'}</strong></span>
-            <span>NA Acc: <strong class="text-slate-700 font-bold">${p.nacc !== null ? p.nacc + '%' : 'N/A'}</strong></span>
-            <span>Balanced: <strong class="text-[#0F172A] font-bold">${isZeroEval ? 'N/A' : balanced.toFixed(1) + '%'}</strong></span>
+          <div class="grid grid-cols-3 gap-2 text-[11px] text-slate-500 font-medium px-0.5">
+            <span class="whitespace-nowrap">Accuracy: <strong class="text-slate-900 font-bold tabular-nums">${isZeroEval ? 'N/A' : p.accuracy + '%'}</strong></span>
+            <span class="whitespace-nowrap text-center">NA Acc: <strong class="text-slate-800 font-bold tabular-nums">${p.nacc !== null ? p.nacc + '%' : 'N/A'}</strong></span>
+            <span class="whitespace-nowrap text-right">Balanced: <strong class="text-[#0F172A] font-bold tabular-nums">${isZeroEval ? 'N/A' : balanced.toFixed(1) + '%'}</strong></span>
           </div>
         </div>
 
         <!-- Confusion Matrix Counts (Micro Chips) -->
-        <div class="flex flex-wrap items-center gap-1 text-[10px] font-mono">
-          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-100 font-medium" title="True Pass (Auto Pass / Manual Pass)">
+        <div class="flex-1 flex flex-wrap items-center lg:justify-end gap-1.5 text-[10.5px] font-mono">
+          <span class="px-2 py-1 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200/80 font-medium whitespace-nowrap" title="True Pass (Auto Pass / Manual Pass)">
             TP: <strong class="font-bold">${p.truePass}</strong>
           </span>
-          <span class="px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-100 font-medium" title="True Fail (Auto Fail / Manual Fail)">
+          <span class="px-2 py-1 rounded-md bg-teal-50 text-teal-800 border border-teal-200/80 font-medium whitespace-nowrap" title="True Fail (Auto Fail / Manual Fail)">
             TF: <strong class="font-bold">${p.trueFail}</strong>
           </span>
-          <span class="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-100 font-medium" title="False Fail (Auto Fail / Manual Pass)">
+          <span class="px-2 py-1 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80 font-medium whitespace-nowrap" title="False Fail (Auto Fail / Manual Pass)">
             FF: <strong class="font-bold">${p.falseFail}</strong>
           </span>
-          <span class="px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-100 font-medium" title="False Pass (Auto Pass / Manual Fail)">
+          <span class="px-2 py-1 rounded-md bg-rose-50 text-rose-800 border border-rose-200/80 font-medium whitespace-nowrap" title="False Pass (Auto Pass / Manual Fail)">
             FP: <strong class="font-bold">${p.falsePass}</strong>
           </span>
-          <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-medium" title="True N/A (Auto NA / Manual NA)">
+          <span class="px-2 py-1 rounded-md bg-slate-100 text-slate-700 border border-slate-200 font-medium whitespace-nowrap" title="True N/A (Auto NA / Manual NA)">
             T.NA: <strong class="font-bold">${p.trueNA}</strong>
           </span>
-          <span class="px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-100 font-medium" title="False N/A (NA Discrepancies)">
+          <span class="px-2 py-1 rounded-md bg-purple-50 text-purple-700 border border-purple-200/80 font-medium whitespace-nowrap" title="False N/A (NA Discrepancies)">
             F.NA: <strong class="font-bold">${p.falseNA}</strong>
           </span>
-          <span class="px-2 py-0.5 rounded bg-slate-900 text-white border border-slate-900 font-medium" title="Total Audit Count (TP + TF + FF + FP + T.NA + F.NA)">
-            Total: <strong class="font-bold">${p.truePass + p.trueFail + p.falseFail + p.falsePass + p.trueNA + p.falseNA}</strong>
+          <span class="px-2 py-1 rounded-md bg-slate-900 text-white border border-slate-900 font-medium whitespace-nowrap" title="Total Audit Count (TP + TF + FF + FP + T.NA + F.NA)">
+            Total: <strong class="font-bold">${totalAudits}</strong>
           </span>
-        </div>
-
-        <!-- Filter Action Button -->
-        <div class="shrink-0">
-          <button 
-            onclick="filterByParameter(${jsArg(p.name)})" 
-            class="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-700 text-[11px] font-bold transition flex items-center gap-1 shadow-xs"
-            title="Inspect calls with mismatches on ${esc(p.name)}"
-          >
-            <i data-lucide="filter" class="w-3 h-3 text-slate-400"></i>
-            <span>${p.disagreements} Mismatches</span>
-          </button>
         </div>
 
       </div>
@@ -1221,15 +1217,16 @@ function renderCallsTable(pagination) {
     document.getElementById("calls-table-body-full")
   ].filter(Boolean);
 
-  const paginationInfo = document.getElementById("calls-pagination-info");
-  const btnPrev = document.getElementById("btn-prev-page");
-  const btnNext = document.getElementById("btn-next-page");
-
-  if (paginationInfo) {
-    paginationInfo.innerText = `Page ${pagination.page} of ${pagination.totalPages || 1} (${pagination.totalItems} calls)`;
+  const pageText = `Page ${pagination.page} of ${pagination.totalPages || 1} (${pagination.totalItems} calls)`;
+  for (const el of [document.getElementById("calls-pagination-info"), document.getElementById("calls-pagination-info-full")]) {
+    if (el) el.innerText = pageText;
   }
-  if (btnPrev) btnPrev.disabled = pagination.page <= 1;
-  if (btnNext) btnNext.disabled = pagination.page >= pagination.totalPages;
+  for (const el of [document.getElementById("btn-prev-page"), document.getElementById("btn-prev-page-full")]) {
+    if (el) el.disabled = pagination.page <= 1;
+  }
+  for (const el of [document.getElementById("btn-next-page"), document.getElementById("btn-next-page-full")]) {
+    if (el) el.disabled = pagination.page >= pagination.totalPages;
+  }
 
   if (pagination.items.length === 0) {
     const emptyHtml = `
@@ -1254,15 +1251,15 @@ function renderCallsTable(pagination) {
   const rowsHtml = pagination.items.map(c => {
     return `
       <tr class="hover:bg-slate-50 transition border-b border-[#EAECF0]">
-        <td class="py-2.5 px-3">
-          <button onclick="openCallModal(${jsArg(c.id)})" class="font-mono text-xs font-bold text-slate-900 hover:text-indigo-600 hover:underline">
-            ${c.id.length > 20 ? c.id.substring(0, 18) + '...' : c.id}
+        <td class="py-2.5 px-3 whitespace-nowrap">
+          <button onclick="openCallModal(${jsArg(c.id)})" class="font-mono text-xs font-bold text-slate-900 hover:text-indigo-600 hover:underline" title="${esc(c.id)}">
+            ${c.id.length > 22 ? esc(c.id.substring(0, 20)) + '...' : esc(c.id)}
           </button>
         </td>
-        <td class="py-2.5 px-3 text-slate-500 font-medium text-[11px]">${esc(c.date || '-')}</td>
-        <td class="py-2.5 px-3 font-semibold text-slate-800 text-xs">${esc(c.auditor)}</td>
-        <td class="py-2.5 px-3 text-slate-500 font-mono text-[11px]">${esc(c.aht)}</td>
-        <td class="py-2.5 px-3">
+        <td class="py-2.5 px-3 text-slate-500 font-medium text-[11px] whitespace-nowrap">${esc(c.date || '-')}</td>
+        <td class="py-2.5 px-3 font-semibold text-slate-800 text-xs whitespace-nowrap">${esc(c.auditor)}</td>
+        <td class="py-2.5 px-3 text-slate-500 font-mono text-[11px] whitespace-nowrap">${esc(c.aht)}</td>
+        <td class="py-2.5 px-3 whitespace-nowrap">
           <span class="px-2 py-0.5 rounded text-[10px] font-bold ${
             c.mismatchCount > 0 ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-600'
           }">
@@ -1279,7 +1276,7 @@ function renderCallsTable(pagination) {
             >
           </label>
         </td>
-        <td class="py-2.5 px-3 text-right">
+        <td class="py-2.5 px-3 text-right whitespace-nowrap">
           <button onclick="openCallModal(${jsArg(c.id)})" class="px-2.5 py-1 bg-white border border-[#EAECF0] hover:border-slate-300 text-slate-700 rounded-lg font-bold text-[10px] transition shadow-xs">
             Inspect
           </button>
@@ -1443,32 +1440,33 @@ function renderAuditorHub(auditors) {
         </div>
 
         <!-- 4-Stat Metric Row: Accuracy, Recall, Specificity, Mismatches -->
-        <div class="grid grid-cols-4 gap-1.5 py-2.5 border-y border-[#EAECF0] text-center">
-          <div class="bg-slate-50/80 rounded-lg py-1.5 px-1 border border-slate-100">
-            <span class="text-[10px] font-bold text-slate-500 block uppercase tracking-wider">Acc</span>
-            <span class="text-xs font-bold text-slate-900 mt-0.5">${a.accuracyRate}%</span>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 py-2.5 border-y border-[#EAECF0] text-center">
+          <div class="bg-slate-50/80 rounded-lg py-1.5 px-1.5 border border-slate-100 min-w-0">
+            <span class="text-[10px] font-bold text-slate-500 block uppercase tracking-wider whitespace-nowrap">Acc</span>
+            <span class="text-xs font-bold text-slate-900 mt-0.5 block tabular-nums">${a.accuracyRate}%</span>
           </div>
-          <div class="bg-indigo-50/60 rounded-lg py-1.5 px-1 border border-indigo-100/80">
-            <span class="text-[10px] font-bold text-indigo-700 block uppercase tracking-wider">Recall</span>
-            <span class="text-xs font-bold text-indigo-800 mt-0.5">${a.recallRate !== null ? a.recallRate + '%' : 'N/A'}</span>
+          <div class="bg-indigo-50/60 rounded-lg py-1.5 px-1.5 border border-indigo-100/80 min-w-0">
+            <span class="text-[10px] font-bold text-indigo-700 block uppercase tracking-wider whitespace-nowrap">Recall</span>
+            <span class="text-xs font-bold text-indigo-800 mt-0.5 block tabular-nums">${a.recallRate !== null ? a.recallRate + '%' : 'N/A'}</span>
           </div>
-          <div class="bg-amber-50/60 rounded-lg py-1.5 px-1 border border-amber-100/80">
-            <span class="text-[10px] font-bold text-amber-800 block uppercase tracking-wider">Spec</span>
-            <span class="text-xs font-bold text-amber-900 mt-0.5">${a.specificityRate !== null ? a.specificityRate + '%' : 'N/A'}</span>
+          <div class="bg-amber-50/60 rounded-lg py-1.5 px-1.5 border border-amber-100/80 min-w-0">
+            <span class="text-[10px] font-bold text-amber-800 block uppercase tracking-wider whitespace-nowrap">Spec</span>
+            <span class="text-xs font-bold text-amber-900 mt-0.5 block tabular-nums">${a.specificityRate !== null ? a.specificityRate + '%' : 'N/A'}</span>
           </div>
-          <div class="bg-slate-50/80 rounded-lg py-1.5 px-1 border border-slate-100">
-            <span class="text-[10px] font-bold text-slate-500 block uppercase tracking-wider">Mismatches</span>
-            <span class="text-xs font-bold ${a.disagreements > 0 ? 'text-rose-600' : 'text-slate-400'} mt-0.5">${a.disagreements}</span>
+          <div class="bg-slate-50/80 rounded-lg py-1.5 px-1.5 border border-slate-100 min-w-0">
+            <span class="text-[10px] font-bold text-slate-500 block uppercase tracking-wider whitespace-nowrap">Delta</span>
+            <span class="text-xs font-bold ${a.disagreements > 0 ? 'text-rose-600' : 'text-slate-400'} mt-0.5 block tabular-nums">${a.disagreements}</span>
           </div>
         </div>
 
         <!-- Confusion Matrix breakdown micro-row -->
-        <div class="flex items-center justify-between text-[10px] font-mono pt-2.5 px-0.5 text-slate-500">
-          <span title="True Pass">TP: <strong class="text-emerald-700">${a.tp}</strong></span>
-          <span title="True Fail">TF: <strong class="text-teal-700">${a.tf}</strong></span>
-          <span title="False Fail">FF: <strong class="text-amber-700">${a.ff}</strong></span>
-          <span title="False Pass">FP: <strong class="text-rose-700">${a.fp}</strong></span>
-          <span title="True NA">NA: <strong class="text-slate-600">${a.tna}</strong></span>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono pt-2.5 px-0.5 text-slate-500">
+          <span class="whitespace-nowrap" title="True Pass">TP: <strong class="text-emerald-700">${a.tp}</strong></span>
+          <span class="whitespace-nowrap" title="True Fail">TF: <strong class="text-teal-700">${a.tf}</strong></span>
+          <span class="whitespace-nowrap" title="False Fail">FF: <strong class="text-amber-700">${a.ff}</strong></span>
+          <span class="whitespace-nowrap" title="False Pass">FP: <strong class="text-rose-700">${a.fp}</strong></span>
+          <span class="whitespace-nowrap" title="True NA">NA: <strong class="text-slate-600">${a.tna}</strong></span>
+          <span class="whitespace-nowrap font-bold text-slate-800" title="Total Parameter Audits">Tot: ${a.tp + a.tf + a.ff + a.fp + a.tna}</span>
         </div>
 
         <button 
@@ -1667,10 +1665,10 @@ function switchView(viewName) {
 
   const titles = {
     dashboard: "Dashboard",
-    vertical: "Vertical Accuracy Matrix (Parameters)",
-    calls: "Call ID Explorer & Inspections",
-    auditors: "Auditor Hub & Leaderboard",
-    pipeline: "Auto QA Accuracy Pipeline (Weekly & Monthly)"
+    vertical: "Accuracy (Vertical)",
+    calls: "Call Explorer",
+    auditors: "Auditors Hub",
+    pipeline: "Accuracy Pipeline"
   };
   const pageTitle = document.getElementById("page-title");
   if (pageTitle) pageTitle.innerText = titles[viewName] || "Dashboard";
@@ -2437,13 +2435,13 @@ function renderPipelineView(data) {
 function getPipelineStatusBadge(status) {
   if (!status) return `<span class="text-slate-400 text-xs">-</span>`;
   const s = String(status).toLowerCase();
-  if (s === "chronic") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">Chronic</span>`;
-  if (s === "regressing") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">Regressing</span>`;
-  if (s === "intermittent") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-300">Intermittent</span>`;
-  if (s === "improving") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-300">Improving</span>`;
-  if (s === "stable") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">Stable</span>`;
-  if (s === "over-corrected") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300">Over-corrected</span>`;
-  return `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">${esc(status)}</span>`;
+  if (s === "chronic") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300 whitespace-nowrap">Chronic</span>`;
+  if (s === "regressing") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 whitespace-nowrap">Regressing</span>`;
+  if (s === "intermittent") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-300 whitespace-nowrap">Intermittent</span>`;
+  if (s === "improving") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-300 whitespace-nowrap">Improving</span>`;
+  if (s === "stable") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 whitespace-nowrap">Stable</span>`;
+  if (s === "over-corrected") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300 whitespace-nowrap">Over-corrected</span>`;
+  return `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">${esc(status)}</span>`;
 }
 
 function formatPipelineRate(val, isFlag, isJudged) {
@@ -2469,9 +2467,9 @@ function renderParamStatusHeader() {
   if (!head) return;
   const fixed = ["Weeks Flagged", "False Fails", "False Passes", "Recall Status", "Spec Status", "Overall Status"];
   head.innerHTML = `
-    <th class="py-3 px-3.5 sticky left-0 bg-slate-50 z-10">Parameter</th>
-    ${pipelineMonths().map(m => `<th class="py-3 px-2 text-center">${esc(m.label)} Recall</th><th class="py-3 px-2 text-center">${esc(m.label)} Spec</th>`).join("")}
-    ${fixed.map(h => `<th class="py-3 px-2 text-center">${h}</th>`).join("")}
+    <th class="py-3 px-3.5 sticky left-0 bg-slate-50 z-10 min-w-[180px] max-w-[260px] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">Parameter</th>
+    ${pipelineMonths().map(m => `<th class="py-3 px-2 text-center whitespace-nowrap">${esc(m.label)} Recall</th><th class="py-3 px-2 text-center whitespace-nowrap">${esc(m.label)} Spec</th>`).join("")}
+    ${fixed.map(h => `<th class="py-3 px-2 text-center whitespace-nowrap">${h}</th>`).join("")}
     <th class="py-3 px-3 min-w-[220px]">Recommended Action</th>`;
 }
 
@@ -2488,7 +2486,7 @@ function renderParamStatusTable(paramStatusList) {
     const actionText = p.action || "";
     return `
       <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${esc(p.param.toLowerCase())}">
-        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${esc(p.param)}</td>
+        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100 min-w-[180px] max-w-[260px] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">${esc(p.param)}</td>
         ${pipelineMonths().map(m => `
         <td class="py-2 px-2 text-center">${formatPipelineRate(p[`${m.key}_recall`], p[`${m.key}_recall_flag`], p[`${m.key}_recall_judged`])}</td>
         <td class="py-2 px-2 text-center">${formatPipelineRate(p[`${m.key}_specificity`], p[`${m.key}_specificity_flag`], p[`${m.key}_specificity_judged`])}</td>`).join("")}
@@ -2520,7 +2518,7 @@ function renderWeeklyTable(weeklyList) {
 
     return `
       <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${esc(w.param.toLowerCase())}">
-        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${esc(w.param)}</td>
+        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100 min-w-[180px] max-w-[260px] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">${esc(w.param)}</td>
         <td class="py-2 px-2 font-medium text-slate-700">${esc(w.month_label)}</td>
         <td class="py-2 px-2 font-bold text-slate-800">${esc(w.week_of_month)}</td>
         <td class="py-2 px-2 text-center font-mono text-emerald-700 font-semibold">${w.true_pass}</td>
@@ -2589,9 +2587,9 @@ function renderFailuresTable(failuresList) {
 
     return `
       <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${esc(f.param.toLowerCase())}">
-        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${esc(f.param)}</td>
-        <td class="py-2 px-2 font-bold ${f.metric === 'Recall' ? 'text-indigo-600' : 'text-amber-600'}">${esc(f.metric)}</td>
-        <td class="py-2 px-2.5"><span class="px-2 py-0.5 rounded text-[10px] border ${statusClass}">${esc(f.status)}</span></td>
+        <td class="py-2.5 px-3 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100 min-w-[160px] max-w-[220px] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">${esc(f.param)}</td>
+        <td class="py-2 px-2 font-bold whitespace-nowrap ${f.metric === 'Recall' ? 'text-indigo-600' : 'text-amber-600'}">${esc(f.metric)}</td>
+        <td class="py-2 px-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded text-[10px] border whitespace-nowrap ${statusClass}">${esc(f.status)}</span></td>
         <td class="py-2 px-2 text-center font-bold text-slate-800">${f.weeks_below}</td>
         <td class="py-2 px-2 text-center font-mono font-bold text-rose-600">${f.errors}</td>
         <td class="py-2 px-3 text-[11px] text-slate-700">${esc(f.reason)}</td>
@@ -2611,8 +2609,8 @@ function renderAllWeeksTable(allWeeksList) {
   }
 
   tbody.innerHTML = allWeeksList.map(a => `
-    <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${esc(a.param.toLowerCase())}">
-      <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${esc(a.param)}</td>
+      <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${esc(a.param.toLowerCase())}">
+        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100 min-w-[180px] max-w-[260px] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">${esc(a.param)}</td>
       <td class="py-2 px-2 font-bold text-slate-800">${esc(a.month_label)}</td>
       <td class="py-2 px-2 font-bold ${a.metric === 'Recall' ? 'text-indigo-600' : 'text-amber-600'}">${esc(a.metric)}</td>
       <td class="py-2 px-2 text-center font-bold text-rose-600">${a.weeks_below}</td>

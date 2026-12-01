@@ -104,44 +104,44 @@
     <div class="flex-1 ml-56 flex flex-col min-w-0">
       
       <!-- TOP NAVIGATION BAR -->
-      <header class="h-14 bg-white border-b border-[#EAECF0] px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
+      <header class="min-h-14 py-2 bg-white border-b border-[#EAECF0] px-6 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
         <div class="flex items-center gap-2.5 min-w-0">
-          <h1 class="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2" id="page-title">
+          <h1 class="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2 whitespace-nowrap" id="page-title">
             <span>Dashboard</span>
           </h1>
-          <span id="active-segment-badge" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1.5 shrink-0">
+          <span id="active-segment-badge" class="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1.5 shrink-0 whitespace-nowrap">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
             <span id="active-segment-badge-text">O1 Male</span>
           </span>
-          <a id="active-segment-sheet-badge" href="#" target="_blank" class="hidden px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 hover:text-emerald-900 border border-emerald-200 flex items-center gap-1 transition shrink-0" title="Open source Google Sheet in new tab">
-            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i>
+          <a id="active-segment-sheet-badge" href="#" target="_blank" rel="noopener" class="hidden px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 hover:text-emerald-900 border border-emerald-200 flex items-center gap-1.5 transition shrink-0 whitespace-nowrap" title="Open source Google Sheet in new tab">
+            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
             <span id="active-segment-sheet-text">Live Synced Sheet</span>
-            <i data-lucide="external-link" class="w-2.5 h-2.5 opacity-60"></i>
+            <i data-lucide="external-link" class="w-3 h-3 opacity-70 shrink-0"></i>
           </a>
         </div>
 
         <!-- Global Search & Actions -->
-        <div class="flex items-center gap-2.5">
-          <div class="relative w-64 md:w-72">
+        <div class="flex items-center gap-2.5 shrink-0">
+          <div class="relative w-52 sm:w-60 xl:w-64">
             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
             <input 
               type="text" 
               id="global-search" 
-              placeholder="Search Call ID (e.g. d182...), Auditor..."
+              placeholder="Search Call ID, Auditor..."
               class="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-[#EAECF0] rounded-xl text-xs font-medium focus:outline-none focus:ring-1 focus:ring-[#0F172A] focus:bg-white transition"
               oninput="handleSearch(this.value)"
             >
           </div>
 
           <!-- Live Sheet Sync Status / Settings -->
-          <button onclick="openLiveSheetModal()" id="btn-live-sheet-status" class="bg-white border border-[#EAECF0] hover:border-slate-300 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-xs flex items-center gap-1.5 transition" title="5 Google Sheets Synced & Active">
-            <span id="live-indicator-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span id="live-indicator-text">5 Sheets Synced</span>
+          <button onclick="openLiveSheetModal()" id="btn-live-sheet-status" class="bg-white border border-[#EAECF0] hover:border-slate-300 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-xs flex items-center gap-1.5 transition shrink-0 whitespace-nowrap" title="Google Sheets Sync Status">
+            <span id="live-indicator-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+            <span id="live-indicator-text">5/5 sheets synced</span>
           </button>
 
           <!-- Refresh Live Data Button -->
-          <button onclick="refreshDashboardLive(this)" id="btn-refresh-live" class="bg-[#0F172A] hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-xs flex items-center gap-2 transition cursor-pointer" title="Fetch and match latest live data from Google Sheets immediately">
-            <i data-lucide="refresh-cw" id="refresh-icon" class="w-3.5 h-3.5"></i>
+          <button onclick="refreshDashboardLive(this)" id="btn-refresh-live" class="bg-[#0F172A] hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap" title="Fetch and match latest live data from Google Sheets immediately">
+            <i data-lucide="refresh-cw" id="refresh-icon" class="w-3.5 h-3.5 shrink-0"></i>
             <span id="refresh-text">Refresh Data</span>
           </button>
         </div>
@@ -166,12 +166,12 @@
           <div class="flex flex-wrap items-center gap-2.5">
             
             <!-- Dynamic Date Presets -->
-            <div id="date-presets-container" class="flex items-center bg-slate-50 p-0.5 rounded-lg border border-[#EAECF0] text-[11px] font-semibold text-slate-600">
-              <button onclick="setDatePreset('all')" id="btn-date-all" class="date-preset-btn px-2.5 py-1 rounded-md bg-white text-[#0F172A] shadow-xs font-bold">All Time</button>
+            <div id="date-presets-container" class="flex flex-wrap items-center gap-0.5 bg-slate-50 p-0.5 rounded-lg border border-[#EAECF0] text-[11px] font-semibold text-slate-600">
+              <button onclick="setDatePreset('all')" id="btn-date-all" class="date-preset-btn px-2.5 py-1 rounded-md bg-white text-[#0F172A] shadow-xs font-bold whitespace-nowrap">All Time</button>
             </div>
 
             <!-- Custom Date Range -->
-            <div class="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-[#EAECF0] text-[11px]">
+            <div class="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-[#EAECF0] text-[11px] shrink-0">
               <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i>
               <input type="date" id="filter-start-date" onchange="handleDateChange()" class="bg-transparent border-0 text-slate-700 font-medium focus:outline-none text-[11px]">
               <span class="text-slate-400 text-[10px]">to</span>
@@ -179,7 +179,7 @@
             </div>
 
             <!-- Auditor Filter Dropdown -->
-            <div class="relative">
+            <div class="relative shrink-0">
               <select id="filter-auditor" onchange="handleAuditorChange()" class="appearance-none bg-slate-50 border border-[#EAECF0] text-slate-700 text-[11px] font-semibold rounded-lg pl-2.5 pr-7 py-1 focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
                 <option value="all">All Auditors</option>
               </select>
@@ -187,7 +187,7 @@
             </div>
 
             <!-- Exclude Transcript Errors Toggle -->
-            <div class="flex items-center gap-2 bg-slate-50 border border-[#EAECF0] px-2.5 py-1 rounded-lg">
+            <div class="flex items-center gap-2 bg-slate-50 border border-[#EAECF0] px-2.5 py-1 rounded-lg shrink-0 whitespace-nowrap">
               <label class="relative inline-flex items-center cursor-pointer">
                 <input type="checkbox" id="toggle-transcript-errors" checked onchange="handleTranscriptToggle()" class="sr-only peer">
                 <div class="w-7 h-3.5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[1px] after:left-[1px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#0F172A]"></div>
@@ -201,13 +201,13 @@
             </div>
 
             <!-- Only Discrepancies Toggle -->
-            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 px-2.5 py-1 rounded-lg border border-[#EAECF0]">
+            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 px-2.5 py-1 rounded-lg border border-[#EAECF0] shrink-0 whitespace-nowrap">
               <input type="checkbox" id="toggle-only-discrepancies" onchange="handleDiscrepancyToggle()" class="rounded text-[#0F172A] focus:ring-[#0F172A] w-3.5 h-3.5">
               <span>Only Mismatches</span>
             </label>
 
             <!-- Formula Toggle (NA inclusion) -->
-            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 px-2.5 py-1 rounded-lg border border-[#EAECF0]" title="Include N/A in Accuracy: (TP + TF + TrueNA)/(TP + TF + FF + FP + TrueNA) as per quality sheet standard">
+            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 px-2.5 py-1 rounded-lg border border-[#EAECF0] shrink-0 whitespace-nowrap" title="Include N/A in Accuracy: (TP + TF + TrueNA)/(TP + TF + FF + FP + TrueNA) as per quality sheet standard">
               <input type="checkbox" id="toggle-include-na" onchange="handleNAToggle()" class="rounded text-[#0F172A] focus:ring-[#0F172A] w-3.5 h-3.5">
               <span>Include N/A</span>
             </label>
@@ -231,13 +231,13 @@
         <div id="view-dashboard" class="space-y-5">
           
           <!-- TOP 5 SQUIRE-STYLE KPI METRIC CARDS -->
-          <div class="grid grid-cols-2 md:grid-cols-5 gap-3.5">
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             
             <!-- Card 1: Total Calls Audited -->
-            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
-              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+            <div class="bg-white p-3.5 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-2">
                 <span>Total Calls</span>
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">AUDITED</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600 shrink-0">AUDITED</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-slate-900 tracking-tight" id="kpi-total-calls">--</h3>
@@ -246,10 +246,10 @@
             </div>
 
             <!-- Card 2: Overall Agreement / Accuracy -->
-            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
-              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+            <div class="bg-white p-3.5 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-2">
                 <span>Agreement</span>
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">ACCURACY</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">ACCURACY</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-slate-900 tracking-tight" id="kpi-accuracy">--%</h3>
@@ -258,10 +258,10 @@
             </div>
 
             <!-- Card 3: Recall (Sensitivity) -->
-            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
-              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+            <div class="bg-white p-3.5 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-2">
                 <span>Recall</span>
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">TP RATE</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">TP RATE</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-slate-900 tracking-tight text-[#0F172A]" id="kpi-recall">--%</h3>
@@ -270,10 +270,10 @@
             </div>
 
             <!-- Card 4: Specificity (Strictness) -->
-            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
-              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+            <div class="bg-white p-3.5 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-2">
                 <span>Specificity</span>
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">TF RATE</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200 shrink-0">TF RATE</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-slate-900 tracking-tight text-[#0F172A]" id="kpi-spec">--%</h3>
@@ -282,10 +282,10 @@
             </div>
 
             <!-- Card 5: Disagreements -->
-            <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
-              <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-                <span>Disagreements</span>
-                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">MISMATCH</span>
+            <div class="bg-white p-3.5 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between min-w-0">
+              <div class="flex flex-wrap items-center justify-between gap-1 text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-2">
+                <span class="truncate">Disagreements</span>
+                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200 shrink-0">MISMATCH</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-rose-600 tracking-tight" id="kpi-disagreements">--</h3>
@@ -339,13 +339,13 @@
                 <div class="overflow-x-auto">
                   <table class="w-full text-left text-xs">
                     <thead>
-                      <tr class="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-[#EAECF0]">
-                        <th class="pb-2">Auditor</th>
-                        <th class="pb-2 text-right">Calls</th>
-                        <th class="pb-2 text-right">Acc</th>
-                        <th class="pb-2 text-right">Recall</th>
-                        <th class="pb-2 text-right">Spec</th>
-                        <th class="pb-2 text-right">Mismatches</th>
+                      <tr class="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-[#EAECF0] whitespace-nowrap">
+                        <th class="pb-2 pr-1.5">Auditor</th>
+                        <th class="pb-2 px-1 text-right">Calls</th>
+                        <th class="pb-2 px-1 text-right">Acc</th>
+                        <th class="pb-2 px-1 text-right">Rec</th>
+                        <th class="pb-2 px-1 text-right">Spec</th>
+                        <th class="pb-2 pl-1 text-right">Delta</th>
                       </tr>
                     </thead>
                     <tbody id="dashboard-auditors-tbody" class="divide-y divide-[#EAECF0] font-medium text-slate-700">
@@ -476,9 +476,22 @@
         <!-- ================================================================= -->
         <div id="view-calls" class="hidden space-y-5">
           <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs">
-            <div class="flex items-center justify-between pb-3 mb-3 border-b border-[#EAECF0]">
-              <h2 class="text-base font-bold text-slate-900 tracking-tight">Call ID Explorer</h2>
-              <p class="text-[11px] text-slate-400">Search and audit individual call outcomes</p>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 mb-3 border-b border-[#EAECF0]">
+              <div>
+                <h2 class="text-base font-bold text-slate-900 tracking-tight">Call ID Explorer</h2>
+                <p class="text-[11px] text-slate-400">Search and audit individual call outcomes</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="calls-pagination-info-full" class="text-[11px] font-semibold text-slate-500">Page 1 of 1</span>
+                <div class="flex items-center gap-1">
+                  <button onclick="changePage(-1)" id="btn-prev-page-full" class="p-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition">
+                    <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button onclick="changePage(1)" id="btn-next-page-full" class="p-1 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition">
+                    <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
             </div>
             <!-- Handled by common table -->
             <div class="overflow-x-auto">
@@ -511,7 +524,7 @@
               <h2 class="text-base font-bold text-slate-900 tracking-tight">Auditor Quality Leaderboard</h2>
               <p class="text-[11px] text-slate-400">Auditor-wise call count, agreement rate, and mismatch summary</p>
             </div>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="auditor-cards-grid">
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" id="auditor-cards-grid">
               <!-- Dynamically populated auditor summary cards -->
             </div>
           </div>
@@ -551,7 +564,7 @@
             </div>
 
             <!-- Pipeline Status Counts Tiles -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-3 mt-4" id="pipeline-status-tiles">
+            <div class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3 mt-4" id="pipeline-status-tiles">
               <!-- Dynamically populated: Chronic, Regressing, Intermittent, Improving, Stable, Over-corrected, Low sample -->
             </div>
           </div>
@@ -572,33 +585,33 @@
           </div>
 
           <!-- Pipeline Sub-Navigation Tabs -->
-          <div class="border-b border-[#EAECF0] flex items-center justify-between gap-4">
-            <div class="flex items-center gap-1">
-              <button onclick="switchPipelineSubTab('status')" id="btn-subtab-status" class="pipeline-subtab px-3.5 py-2.5 text-xs font-bold border-b-2 border-[#0F172A] text-slate-900 transition flex items-center gap-1.5">
+          <div class="border-b border-[#EAECF0] flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-1 min-w-0 flex-1">
+              <button onclick="switchPipelineSubTab('status')" id="btn-subtab-status" class="pipeline-subtab px-3 py-2 text-[11px] font-bold border-b-2 border-[#0F172A] text-slate-900 transition flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <i data-lucide="list-checks" class="w-3.5 h-3.5"></i>
                 <span>Month-wise Parameter Status</span>
               </button>
-              <button onclick="switchPipelineSubTab('weekly')" id="btn-subtab-weekly" class="pipeline-subtab px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5">
+              <button onclick="switchPipelineSubTab('weekly')" id="btn-subtab-weekly" class="pipeline-subtab px-3 py-2 text-[11px] font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
-                <span>Weekly Breakdown (Weeks 1–4)</span>
+                <span>Weekly Breakdown</span>
               </button>
-              <button onclick="switchPipelineSubTab('failures')" id="btn-subtab-failures" class="pipeline-subtab px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5">
+              <button onclick="switchPipelineSubTab('failures')" id="btn-subtab-failures" class="pipeline-subtab px-3 py-2 text-[11px] font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <i data-lucide="alert-octagon" class="w-3.5 h-3.5"></i>
                 <span>Repetitive Failures</span>
-                <span id="badge-failures-count" class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 ml-1">0</span>
+                <span id="badge-failures-count" class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 ml-0.5">0</span>
               </button>
-              <button onclick="switchPipelineSubTab('allweeks')" id="btn-subtab-allweeks" class="pipeline-subtab px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5">
+              <button onclick="switchPipelineSubTab('allweeks')" id="btn-subtab-allweeks" class="pipeline-subtab px-3 py-2 text-[11px] font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
-                <span>Every Week Below Threshold</span>
+                <span>Every Week Below</span>
               </button>
-              <button onclick="switchPipelineSubTab('quality')" id="btn-subtab-quality" class="pipeline-subtab px-3.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5">
+              <button onclick="switchPipelineSubTab('quality')" id="btn-subtab-quality" class="pipeline-subtab px-3 py-2 text-[11px] font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
                 <span>Data Quality & Cleaning</span>
               </button>
             </div>
 
             <!-- Subtab search -->
-            <div class="relative w-48 mb-1">
+            <div class="relative w-44 mb-1.5 shrink-0">
               <i data-lucide="search" class="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
               <input type="text" id="pipeline-search-input" oninput="filterPipelineTables(this.value)" placeholder="Filter parameter..." class="w-full pl-7 pr-2.5 py-1 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#0F172A] bg-white">
             </div>
@@ -674,14 +687,14 @@
               <table class="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr class="bg-slate-50/80 border-b border-[#EAECF0] text-[11px] font-bold text-slate-700">
-                    <th class="py-3 px-3.5 sticky left-0 bg-slate-50 z-10">Parameter</th>
-                    <th class="py-3 px-2">Metric</th>
-                    <th class="py-3 px-2.5">Failure Status</th>
-                    <th class="py-3 px-2 text-center">Weeks Below</th>
-                    <th class="py-3 px-2 text-center">Errors</th>
-                    <th class="py-3 px-3 min-w-[200px]">Mismatch Reason</th>
-                    <th class="py-3 px-3 min-w-[240px]">Observation & Flags</th>
-                    <th class="py-3 px-3 min-w-[220px]">Prescribed Next Step</th>
+                    <th class="py-3 px-3 sticky left-0 bg-slate-50 z-10 min-w-[160px] max-w-[220px] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">Parameter</th>
+                    <th class="py-3 px-2 whitespace-nowrap">Metric</th>
+                    <th class="py-3 px-2 whitespace-nowrap">Failure Status</th>
+                    <th class="py-3 px-2 text-center whitespace-nowrap">Weeks</th>
+                    <th class="py-3 px-2 text-center whitespace-nowrap">Errors</th>
+                    <th class="py-3 px-2.5 min-w-[130px]">Mismatch Reason</th>
+                    <th class="py-3 px-2.5 min-w-[160px]">Observation & Flags</th>
+                    <th class="py-3 px-2.5 min-w-[160px]">Prescribed Next Step</th>
                   </tr>
                 </thead>
                 <tbody id="pipeline-failures-body" class="divide-y divide-slate-100 font-medium text-slate-800">
