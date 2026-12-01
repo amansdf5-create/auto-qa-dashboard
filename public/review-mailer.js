@@ -114,6 +114,7 @@
     const res = await api("/api/review/mail-status");
     if (!res.ok) return;
     const st = await res.json();
+    const prevReady = R.preview && R.preview.mail ? R.preview.mail.ready : null;
     if (R.preview) R.preview.mail = st;
     const via = { gmail_oauth: "Gmail (signed in)", gmail_api: "Gmail API", smtp: "Gmail SMTP" }[st.transport] || st.transport;
     const btn = "ml-2 px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold inline-block";
@@ -122,11 +123,12 @@
         ? `Sends from <strong>${esc(st.from)}</strong> via ${via} <a href="/api/review/oauth/start" class="${btn}">Reconnect</a><button onclick="ReviewMailer.disconnectGmail(this)" class="${btn}">Disconnect</button>`
         : `<span class="text-amber-700 font-semibold">Gmail OAuth client ready — click Connect Gmail to sign in${st.from ? ` as <strong>${esc(st.from)}</strong>` : ""}.</span> <a href="/api/review/oauth/start" class="${btn} border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100">Connect Gmail</a>
            <div class="text-[10px] text-slate-500 mt-1 break-all">Redirect URI required in Google Cloud Console: <code>${esc(st.redirectUri)}</code></div>`;
-      return;
+    } else {
+      $("review-mail-status").innerHTML = st.ready
+        ? `Sends from <strong>${esc(st.from)}</strong> via ${via}`
+        : `<span class="text-amber-700">Sending is not set up on the server yet: you can inspect drafts and preview emails, not send. Set <code>GOOGLE_OAUTH_CLIENT_ID</code> &amp; <code>GOOGLE_OAUTH_CLIENT_SECRET</code> (or SMTP / service account) on Render.</span>`;
     }
-    $("review-mail-status").innerHTML = st.ready
-      ? `Sends from <strong>${esc(st.from)}</strong> via ${via}`
-      : `<span class="text-amber-700">Sending is not set up on the server yet: you can inspect drafts and preview emails, not send. Set <code>GOOGLE_OAUTH_CLIENT_ID</code> &amp; <code>GOOGLE_OAUTH_CLIENT_SECRET</code> (or SMTP / service account) on Render.</span>`;
+    if (R.preview && prevReady !== st.ready) renderPreview();
   }
 
   // two clicks to disconnect (no browser dialogs)
@@ -415,28 +417,44 @@
   async function executeSend(segmentCodes, force, triggerBtn, statusTargetId) {
     const p = R.preview;
     if (!p) return;
+    const targetId = statusTargetId || "review-send-result";
     if (triggerBtn) {
       triggerBtn.disabled = true;
       const sp = triggerBtn.querySelector("span");
       if (sp) sp.innerText = "Sending..."; else triggerBtn.innerText = "Sending...";
     }
-    const res = await apiWrite("/api/review/send", {
-      body: JSON.stringify({ previewId: p.previewId, segmentCodes, force: Boolean(force) })
-    });
-    const body = await res.json().catch(() => ({}));
-    const resultEl = $(statusTargetId || "review-send-result");
-    if (res.status === 409) {
-      if (resultEl) {
-        const arg = JSON.stringify(segmentCodes);
-        resultEl.innerHTML = `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">${esc(body.error)} <button onclick='ReviewMailer._forceSend(${arg}, "${statusTargetId || "review-send-result"}")' class="ml-2 underline font-semibold">Send again anyway</button></div>`;
-      }
-      if (triggerBtn) triggerBtn.disabled = false;
+    let res, body = {};
+    try {
+      res = await apiWrite("/api/review/send", {
+        body: JSON.stringify({ previewId: p.previewId, segmentCodes, force: Boolean(force) })
+      });
+      body = await res.json().catch(() => ({}));
+    } catch (err) {
       renderPreview();
+      const outErr = $(targetId);
+      if (outErr) outErr.innerHTML = `<p class="text-[11px] text-rose-600">Network error while sending: ${esc(err.message)}</p>`;
+      return;
+    }
+
+    if (res.status === 409) {
+      renderPreview();
+      const dupeSet = new Set((body.duplicates || []).map(s => String(s).toLowerCase()));
+      const unsentOnly = segmentCodes.filter(c => !dupeSet.has(String(c).toLowerCase()));
+      const outDup = $(targetId);
+      if (outDup) {
+        outDup.innerHTML = `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex flex-wrap items-center gap-2">
+          <span>${esc(body.error)}</span>
+          ${unsentOnly.length ? `<button onclick="ReviewMailer._sendList(${esc(JSON.stringify(unsentOnly))}, false, ${esc(JSON.stringify(targetId))})" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Send remaining ${unsentOnly.length} unsent</button>` : ""}
+          <button onclick="ReviewMailer._sendList(${esc(JSON.stringify(segmentCodes))}, true, ${esc(JSON.stringify(targetId))})" class="px-2.5 py-1 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 font-semibold">Send again anyway</button>
+        </div>`;
+      }
+      if (window.showToast) showToast("Some segments were already sent today — choose Skip or Send again");
       return;
     }
     if (!res.ok && !body.results) {
-      if (resultEl) resultEl.innerHTML = `<p class="text-[11px] text-rose-600">${esc(body.error || `Send failed (HTTP ${res.status})`)}</p>`;
-      if (triggerBtn) triggerBtn.disabled = false;
+      renderPreview();
+      const outFail = $(targetId);
+      if (outFail) outFail.innerHTML = `<p class="text-[11px] text-rose-600">${esc(body.error || `Send failed (HTTP ${res.status})`)}</p>`;
       return;
     }
 
@@ -446,7 +464,7 @@
     }
     renderPreview();
     if (R.activeDraftCode) renderDraftModalBody();
-    const outRes = $(statusTargetId || "review-send-result");
+    const outRes = $(targetId);
     if (outRes) {
       outRes.innerHTML = `
         <div class="p-3 rounded-xl ${body.failed ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"} border text-[11px]">
@@ -457,8 +475,8 @@
     if (window.showToast && body.sent) showToast(`${body.sent} review email(s) sent`);
   }
 
-  function _forceSend(segmentCodes, targetId) {
-    executeSend(segmentCodes, true, null, targetId);
+  function _sendList(segmentCodes, force, targetId) {
+    executeSend(segmentCodes, Boolean(force), null, targetId);
   }
 
   async function send(force = false) {
@@ -471,7 +489,8 @@
       R.confirmAll = true;
       btn.querySelector("span").innerText = `Confirm: send ${targets.length} email(s)`;
       btn.classList.replace("bg-emerald-600", "bg-rose-600");
-      setTimeout(() => { if (R.confirmAll && btn.isConnected) { R.confirmAll = false; renderPreview(); } }, 8000);
+      if (window.showToast) showToast(`Click the red button again to send ${targets.length} email(s)`);
+      setTimeout(() => { if (R.confirmAll && btn.isConnected) { R.confirmAll = false; renderPreview(); } }, 15000);
       return;
     }
     R.confirmAll = false;
@@ -489,7 +508,7 @@
       btn.innerText = force ? "Confirm resend" : "Confirm send";
       btn.classList.remove("bg-emerald-600", "bg-slate-100", "bg-slate-200");
       btn.classList.add("bg-rose-600", "text-white");
-      setTimeout(() => { if (btn.isConnected && btn.dataset.armed === "1") { btn.dataset.armed = ""; renderPreview(); } }, 8000);
+      setTimeout(() => { if (btn.isConnected && btn.dataset.armed === "1") { btn.dataset.armed = ""; renderPreview(); } }, 15000);
       return;
     }
     if (btn) btn.dataset.armed = "";
@@ -876,7 +895,7 @@
 
   window.ReviewMailer = {
     disconnectGmail, addQa, removeQa, addSegment, applyPaste, copyQaEnv,
-    onAnalysis, onShow, preview, setPreviewFilter, send, sendOne, _forceSend,
+    onAnalysis, onShow, preview, setPreviewFilter, send, sendOne, _sendList,
     openDraft, closeDraft, toggleDraftEdit, saveDraftEdit, resetDraftEdit, copyDraftCallIds, sendFromDraft,
     openTemplateEditor, closeTemplateEditor, saveTemplateEditor, resetTemplateEditor, copyTemplateEnv,
     openQaList, closeQaList, saveQaList, _state: R

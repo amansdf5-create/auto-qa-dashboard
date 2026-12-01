@@ -350,17 +350,23 @@ function createReviewRouter({ requireAdmin }) {
         return res.status(409).json({ error: `Emails for ${dupes.map(review.segmentLabel).join(", ")} on ${p.date} were already sent. Send again only if you mean to.`, duplicates: dupes });
       }
       if (!requested) previews.delete(String(previewId)); // legacy whole-preview one-shot send
-      const results = [];
-      for (const m of targets) {
-        const t0 = Date.now();
-        try {
-          const r = await mailer.send({ to: m.to, subject: m.subject, text: m.text, html: m.html });
-          m.sent = true;
-          results.push({ to: m.to.map(t => t.email).join(", "), segment: m.segment, segmentCode: m.segmentCode, calls: m.rows.length, status: "sent", ms: Date.now() - t0, messageId: r.id || null });
-        } catch (e) {
-          results.push({ to: m.to.map(t => t.email).join(", "), segment: m.segment, segmentCode: m.segmentCode, calls: m.rows.length, status: "failed", ms: Date.now() - t0, error: e.message });
+      const results = new Array(targets.length);
+      let cursor = 0;
+      async function worker() {
+        while (cursor < targets.length) {
+          const i = cursor++;
+          const m = targets[i];
+          const t0 = Date.now();
+          try {
+            const r = await mailer.send({ to: m.to, subject: m.subject, text: m.text, html: m.html });
+            m.sent = true;
+            results[i] = { to: m.to.map(t => t.email).join(", "), segment: m.segment, segmentCode: m.segmentCode, calls: m.rows.length, status: "sent", ms: Date.now() - t0, messageId: r.id || null };
+          } catch (e) {
+            results[i] = { to: m.to.map(t => t.email).join(", "), segment: m.segment, segmentCode: m.segmentCode, calls: m.rows.length, status: "failed", ms: Date.now() - t0, error: e.message };
+          }
         }
       }
+      await Promise.all(Array.from({ length: Math.min(4, targets.length) }, worker));
       if (requested && p.emails.every(m => m.sent)) previews.delete(String(previewId));
       const by = req.session ? req.session.r : "unknown";
       review.appendLog(results.map((r, i) => ({ at: new Date().toISOString(), by, date: p.date, segment: r.segment, segmentCode: targets[i].segmentCode, to: r.to, calls: r.calls, status: r.status, error: r.error || null, messageId: r.messageId || null })));
