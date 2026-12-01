@@ -301,8 +301,9 @@ test("preview, send, duplicate guard and send log", async () => {
   assert.equal(pv.status, 200);
   assert.equal(pv.body.mail.ready, false);
   assert.deepEqual(pv.body.segments[0].topParameters.map(t => t.name), ["Tone"]);
-  assert.equal(pv.body.emails.length, 2);
-  assert.deepEqual(pv.body.emails.map(e => e.calls), [3, 3]);
+  assert.equal(pv.body.emails.length, 1);
+  assert.equal(pv.body.emails[0].calls, 6);
+  assert.deepEqual(pv.body.emails[0].to.map(t => t.email), ["priya@example.com", "rohit@example.com"]);
   assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } })).status, 400);
 
   // with a mail server
@@ -313,9 +314,9 @@ test("preview, send, duplicate guard and send log", async () => {
     assert.equal(pv.body.mail.ready, true);
     const sent = await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } });
     assert.equal(sent.status, 200);
-    assert.equal(sent.body.sent, 2);
-    assert.deepEqual(smtp.messages.map(m => m.to[0]).sort(), ["priya@example.com", "rohit@example.com"]);
-    assert.match(smtp.messages[0].data, /Subject: Auto QA fails to review: O3 Male, 29 November 2026 \(3 calls\)/);
+    assert.equal(sent.body.sent, 1);
+    assert.deepEqual(smtp.messages[0].to.sort(), ["priya@example.com", "rohit@example.com"]);
+    assert.match(smtp.messages[0].data, /Subject: Auto QA fails to review: O3 Male, 29 November 2026 \(6 calls\)/);
     // the same preview cannot be sent twice
     assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } })).status, 404);
     // same day and segment again needs force
@@ -324,9 +325,20 @@ test("preview, send, duplicate guard and send log", async () => {
     assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } })).status, 409);
     assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId, force: true } })).status, 200);
     const log = await call("GET", "/api/review/log", { cookie });
-    assert.equal(log.body.log.filter(l => l.status === "sent").length, 4);
+    assert.equal(log.body.log.filter(l => l.status === "sent").length, 2);
   } finally {
     smtp.close();
     for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
   }
+});
+
+test("Gmail connect: start needs admin, callback without a valid state is refused", async () => {
+  const viewer = await login("viewer-password-123");
+  assert.equal((await call("GET", "/api/review/oauth/start", { cookie: viewer.cookie })).status, 403);
+  const bad = await fetch(base + "/api/review/oauth/callback?code=x&state=forged");
+  assert.equal(bad.status, 400);
+  assert.match(await bad.text(), /expired or was already used/);
+  const { cookie } = await login("admin-password-456");
+  const st = await call("GET", "/api/review/mail-status", { cookie });
+  assert.match(st.body.redirectUri, /\/api\/review\/oauth\/callback$/);
 });

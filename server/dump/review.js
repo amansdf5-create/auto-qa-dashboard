@@ -141,9 +141,11 @@ function computeReview(a, { date, topN = 5, minEvaluated = 10, recipients = getR
     if (!top.length) warnings.push(`${label}: no parameter had at least ${minEvaluated} evaluated calls with a Fail on ${date}.`);
 
     segments.push({ code, label, calls: idx.length, topParameters: top.map(({ index, ...t }) => t), failedCalls: rows.length, qas: qas.map(q => ({ name: q.name, email: q.email, calls: perQa.get(q.email).length })) });
-    for (const q of qas) {
-      const mine = perQa.get(q.email);
-      if (mine.length) emails.push({ to: { name: q.name, email: q.email }, segment: label, segmentCode: code, date, topParameters: top.map(t => ({ name: t.name, failPct: t.failPct })), rows: mine });
+    // one email per segment, to all of that segment's QAs; rows grouped by QA so each finds theirs
+    const to = qas.filter(q => perQa.get(q.email).length).map(q => ({ name: q.name, email: q.email }));
+    if (to.length) {
+      const byQa = to.flatMap(q => perQa.get(q.email));
+      emails.push({ to, segment: label, segmentCode: code, date, topParameters: top.map(t => ({ name: t.name, failPct: t.failPct })), perQa: to.map(q => ({ name: q.name, calls: perQa.get(q.email).length })), rows: byQa });
     }
   }
   if (!bySeg.size) warnings.push(`No calls on ${date} in this file.`);
@@ -161,36 +163,37 @@ function prettyDate(iso) {
 }
 
 function draftEmail(e, { senderName = "", dueBy = "end of day tomorrow" } = {}) {
-  const first = e.to.name.split(/\s+/)[0];
   const day = prettyDate(e.date);
   const n = e.rows.length;
   const subject = `Auto QA fails to review: ${e.segment}, ${day} (${n} call${n === 1 ? "" : "s"})`;
   const topLine = e.topParameters.map(t => `${t.name} (${t.failPct}%)`).join(", ");
-  const intro = `Please review the ${n} call${n === 1 ? "" : "s"} below from ${day}. Auto QA marked each of them Fail on at least one of the ${e.topParameters.length} parameters with the highest Fail % for ${e.segment} that day.`;
-  const ask = `For each call, listen to the recording, check the failed parameter(s) and confirm whether the Fail is correct. Please complete the review by ${dueBy}.`;
+  const intro = `Please find below the ${n} ${e.segment} call${n === 1 ? "" : "s"} from ${day} that Auto QA marked Fail on at least one of the ${e.topParameters.length} parameters with the highest Fail % that day.`;
+  const ask = `Each call has a QA name against it. Please pick up the calls with your name, listen to the recording, check the failed parameter(s) and confirm whether the Fail is correct. Please complete the review by ${dueBy}.`;
+  const split = (e.perQa || []).map(q => `${q.name}: ${q.calls}`).join(", ");
   const sign = senderName ? `Thanks,\n${senderName}` : "Thanks";
 
   const text = [
-    `Hi ${first},`, "", intro, "", ask, "",
-    `Top parameters by Fail % on ${day}: ${topLine}.`, "",
-    "Call ID | Segment | Failed parameter(s) | QA name",
-    ...e.rows.map(r => `${r.callId} | ${r.segment} | ${r.failedParameters.join(", ")} | ${r.qaName}`), "",
-    `Calls assigned to you: ${n}.`, "", sign
+    "Hi team,", "", intro, "", ask, "",
+    `Top parameters by Fail % on ${day}: ${topLine}.`,
+    split ? `Calls per QA: ${split}.` : "", "",
+    "Parameter | Call ID | Segment | QA name",
+    ...e.rows.map(r => `${r.failedParameters.join(", ")} | ${r.callId} | ${r.segment} | ${r.qaName}`), "",
+    sign
   ].join("\n");
 
   const th = "padding:8px 10px;border:1px solid #d0d5dd;background:#f2f4f7;text-align:left;font-size:13px;";
   const td = "padding:7px 10px;border:1px solid #d0d5dd;font-size:13px;vertical-align:top;";
   const html = `<!DOCTYPE html><html><body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;color:#101828;font-size:14px;line-height:1.5;">
-<p>Hi ${escHtml(first)},</p>
+<p>Hi team,</p>
 <p>${escHtml(intro)}</p>
 <p>${escHtml(ask)}</p>
 <p><strong>Top parameters by Fail % on ${escHtml(day)}:</strong> ${escHtml(topLine)}.</p>
+${split ? `<p><strong>Calls per QA:</strong> ${escHtml(split)}.</p>` : ""}
 <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:8px 0 12px;">
-<thead><tr><th style="${th}">Call ID</th><th style="${th}">Segment</th><th style="${th}">Failed parameter(s)</th><th style="${th}">QA name</th></tr></thead>
+<thead><tr><th style="${th}">Parameter</th><th style="${th}">Call ID</th><th style="${th}">Segment</th><th style="${th}">QA name</th></tr></thead>
 <tbody>
-${e.rows.map(r => `<tr><td style="${td}font-family:Consolas,Menlo,monospace;">${escHtml(r.callId)}</td><td style="${td}">${escHtml(r.segment)}</td><td style="${td}">${escHtml(r.failedParameters.join(", "))}</td><td style="${td}">${escHtml(r.qaName)}</td></tr>`).join("\n")}
+${e.rows.map(r => `<tr><td style="${td}">${escHtml(r.failedParameters.join(", "))}</td><td style="${td}font-family:Consolas,Menlo,monospace;">${escHtml(r.callId)}</td><td style="${td}">${escHtml(r.segment)}</td><td style="${td}">${escHtml(r.qaName)}</td></tr>`).join("\n")}
 </tbody></table>
-<p>Calls assigned to you: <strong>${n}</strong>.</p>
 <p>${senderName ? `Thanks,<br>${escHtml(senderName)}` : "Thanks"}</p>
 </body></html>`;
   return { subject, text, html };

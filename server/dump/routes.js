@@ -18,6 +18,7 @@ const { parseCsv } = require("./csv");
 const engine = require("./engine");
 const review = require("./review");
 const mailer = require("../mailer");
+const gmailOAuth = require("../gmailOAuth");
 
 // Render free plan runs with a 260 MB heap. Peak heap while analysing is about 3 MB per MB of file
 // for the Auto QA export, 9 MB for short-cell files and 12 MB for JSON-output files, so uploads are
@@ -233,10 +234,32 @@ function addReviewRoutes(router, { requireAdmin }) {
   });
 }
 
+const escPage = v => String(v === undefined || v === null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
 function createReviewRouter({ requireAdmin }) {
   const router = express.Router();
 
-  router.get("/mail-status", requireAdmin, (req, res) => res.json(mailer.status()));
+  router.get("/mail-status", requireAdmin, (req, res) => res.json({ ...mailer.status(), redirectUri: gmailOAuth.redirectUri(req) }));
+
+  // Gmail sign-in (OAuth). Start needs an admin session; the callback comes back from Google as a
+  // cross-site navigation (the SameSite=Strict session cookie is not sent), so it is authorised by
+  // the single-use, 10 minute state created at start instead.
+  router.get("/oauth/start", requireAdmin, (req, res) => {
+    try { res.redirect(gmailOAuth.startUrl(req, (req.session && req.session.r) || "admin")); }
+    catch (err) { res.status(err.status || 400).type("text/plain").send(err.message); }
+  });
+  router.get("/oauth/callback", async (req, res) => {
+    const page = (title, body) => res.type("html").send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escPage(title)}</title></head><body style="font-family:Arial,sans-serif;max-width:640px;margin:48px auto;color:#101828;line-height:1.5"><h2>${escPage(title)}</h2>${body}<p><a href="/">Back to the dashboard</a></p></body></html>`);
+    try {
+      const r = await gmailOAuth.handleCallback({ code: String(req.query.code || ""), state: String(req.query.state || ""), error: req.query.error ? String(req.query.error) : null });
+      page("Gmail connected", `<p>Emails will be sent from <strong>${escPage(r.email)}</strong>. You can close this tab.</p>` + (r.persistent ? "" :
+        `<p>This server has no persistent disk, so the connection is lost when it restarts. To keep it, add this value as the <code>GMAIL_TOKEN_ENC</code> setting on Render. It is encrypted with the server's SESSION_SECRET and is useless anywhere else.</p><textarea readonly rows="5" style="width:100%;font-family:monospace;font-size:12px">${escPage(r.enc)}</textarea>`));
+    } catch (err) {
+      res.status(err.status || 400);
+      page("Gmail not connected", `<p>${escPage(err.message)}</p>`);
+    }
+  });
+  router.post("/oauth/disconnect", requireAdmin, (req, res) => { gmailOAuth.disconnect(); res.json(mailer.status()); });
 
   router.get("/recipients", requireAdmin, (req, res) => res.json({ recipients: review.getRecipients(), source: review.recipientsSource() }));
   router.post("/recipients", requireAdmin, (req, res) => {
@@ -266,10 +289,10 @@ function createReviewRouter({ requireAdmin }) {
       for (const m of p.emails) {
         const t0 = Date.now();
         try {
-          const r = await mailer.send({ to: [m.to], subject: m.subject, text: m.text, html: m.html });
-          results.push({ to: m.to.email, segment: m.segment, calls: m.rows.length, status: "sent", ms: Date.now() - t0, messageId: r.id || null });
+          const r = await mailer.send({ to: m.to, subject: m.subject, text: m.text, html: m.html });
+          results.push({ to: m.to.map(t => t.email).join(", "), segment: m.segment, calls: m.rows.length, status: "sent", ms: Date.now() - t0, messageId: r.id || null });
         } catch (e) {
-          results.push({ to: m.to.email, segment: m.segment, calls: m.rows.length, status: "failed", ms: Date.now() - t0, error: e.message });
+          results.push({ to: m.to.map(t => t.email).join(", "), segment: m.segment, calls: m.rows.length, status: "failed", ms: Date.now() - t0, error: e.message });
         }
       }
       const by = req.session ? req.session.r : "unknown";

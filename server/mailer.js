@@ -1,6 +1,8 @@
 // Outgoing email, no extra packages.
 //
-// Transports (MAIL_TRANSPORT, or picked automatically):
+// Transports (MAIL_TRANSPORT, or picked automatically in this order):
+//   gmail_oauth : Gmail API with a Google sign-in (OAuth web client) by MAIL_FROM, done once from the
+//               dashboard ("Connect Gmail"). Uses HTTPS. See server/gmailOAuth.js.
 //   gmail_api : Gmail API with the Google service account acting as MAIL_FROM (domain-wide
 //               delegation, scope gmail.send). Uses HTTPS, so it works on Render's free plan.
 //   smtp      : SMTP with SMTP_USER / SMTP_PASS (for Gmail: an app password), SMTP_HOST,
@@ -11,6 +13,7 @@ const tls = require("tls");
 const net = require("net");
 const crypto = require("crypto");
 const googleAuth = require("./googleAuth");
+const gmailOAuth = require("./gmailOAuth");
 
 const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 const EMAIL_RE = /^[^\s@<>(),;:"\[\]]+@[^\s@<>(),;:"\[\]]+\.[^\s@<>(),;:"\[\]]+$/;
@@ -19,12 +22,16 @@ function config() {
   const from = (process.env.MAIL_FROM || "").trim();
   const smtp = { host: process.env.SMTP_HOST || "smtp.gmail.com", port: Number(process.env.SMTP_PORT || 465), user: process.env.SMTP_USER || from, pass: process.env.SMTP_PASS || "" };
   let transport = (process.env.MAIL_TRANSPORT || "").trim().toLowerCase();
-  if (!transport) transport = googleAuth.serviceAccountEmail() && from ? "gmail_api" : smtp.pass && from ? "smtp" : "none";
+  if (!transport) transport = gmailOAuth.status().configured && from ? "gmail_oauth" : googleAuth.serviceAccountEmail() && from ? "gmail_api" : smtp.pass && from ? "smtp" : "none";
   return { from, fromName: (process.env.MAIL_FROM_NAME || "Traya Auto QA").trim(), transport, smtp };
 }
 
 function status() {
   const c = config();
+  if (c.transport === "gmail_oauth") {
+    const o = gmailOAuth.status();
+    return { transport: c.transport, from: c.from || null, ready: Boolean(c.from && o.connected), oauth: o };
+  }
   const ready = c.transport === "gmail_api" ? Boolean(c.from && googleAuth.serviceAccountEmail()) : c.transport === "smtp" ? Boolean(c.from && c.smtp.pass) : false;
   return { transport: c.transport, from: c.from || null, ready };
 }
@@ -68,8 +75,8 @@ function buildMime({ from, fromName, to, cc = [], subject, text, html }) {
 // ---------------------------------------------------------------------------
 // Gmail API
 // ---------------------------------------------------------------------------
-async function sendGmailApi(c, mime) {
-  const token = await googleAuth.getAccessToken({ scope: GMAIL_SEND_SCOPE, subject: c.from });
+async function sendGmailApi(c, mime, viaOAuth = false) {
+  const token = viaOAuth ? await gmailOAuth.getAccessToken() : await googleAuth.getAccessToken({ scope: GMAIL_SEND_SCOPE, subject: c.from });
   if (!token) throw new Error("No Google service account configured (GOOGLE_SERVICE_ACCOUNT_JSON)");
   const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
@@ -167,6 +174,7 @@ async function send({ to, cc = [], subject, text, html }) {
   const c = config();
   if (!c.from) throw new Error("MAIL_FROM is not set on the server");
   const mime = buildMime({ from: c.from, fromName: c.fromName, to, cc, subject, text, html });
+  if (c.transport === "gmail_oauth") return { transport: "gmail_oauth", ...(await sendGmailApi(c, mime, true)) };
   if (c.transport === "gmail_api") return { transport: "gmail_api", ...(await sendGmailApi(c, mime)) };
   if (c.transport === "smtp") return { transport: "smtp", ...(await sendSmtp(c, mime, [...to, ...cc].map(r => r.email))) };
   throw new Error("Email sending is not set up on the server (see README: Daily fail review emails)");

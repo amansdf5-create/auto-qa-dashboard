@@ -49,16 +49,19 @@ test("top parameters by Fail % for one day, with the minimum evaluated calls", (
   assert.equal(o3.failedCalls, 6); // calls failing A or B (B fails are a subset of A here)
 });
 
-test("calls are split evenly among the segment's QAs, one QA per call", () => {
+test("one email per segment to all its QAs, calls split evenly, one QA per call", () => {
   const a = build();
   const r = review.computeReview(a, { date: "2026-11-29", topN: 3, minEvaluated: 10, recipients: QAS });
   const o3 = r.emails.filter(e => e.segment === "O3 Male");
-  assert.equal(o3.length, 2);
-  const counts = o3.map(e => e.rows.length).sort();
+  assert.equal(o3.length, 1);
+  assert.deepEqual(o3[0].to.map(t => t.email), ["priya@example.com", "rohit@example.com"]);
+  const counts = o3[0].perQa.map(q => q.calls);
   assert.ok(Math.abs(counts[0] - counts[1]) <= 1);
-  const ids = o3.flatMap(e => e.rows.map(x => x.callId));
+  const ids = o3[0].rows.map(x => x.callId);
   assert.equal(new Set(ids).size, ids.length);
-  assert.ok(o3.every(e => e.rows.every(x => x.qaName === e.to.name)));
+  // rows grouped by QA so each QA's calls sit together
+  const names = o3[0].rows.map(x => x.qaName);
+  assert.deepEqual(names, [...names].sort());
 });
 
 test("a segment with no QA mapped gives a warning, not an email", () => {
@@ -67,14 +70,17 @@ test("a segment with no QA mapped gives a warning, not an email", () => {
   assert.ok(!r.emails.some(e => e.segment === "PC Female"));
 });
 
-test("email draft: subject, table columns and escaping", () => {
-  const html = review.draftEmail({ to: { name: "Priya Shah", email: "p@x.com" }, segment: "O3 Male", date: "2026-11-29", topParameters: [{ name: "A <b>", failPct: 50 }], rows: [{ callId: "<script>x</script>", segment: "O3 Male", failedParameters: ["A <b>"], qaName: "Priya Shah" }] }, { senderName: "Ashutosh Bajpai" });
-  assert.equal(html.subject, "Auto QA fails to review: O3 Male, 29 November 2026 (1 call)");
-  assert.match(html.html, /<th[^>]*>Call ID<\/th><th[^>]*>Segment<\/th><th[^>]*>Failed parameter\(s\)<\/th><th[^>]*>QA name<\/th>/);
-  assert.ok(!html.html.includes("<script>"));
-  assert.match(html.html, /&lt;script&gt;/);
-  assert.match(html.text, /^Hi Priya,/);
-  assert.match(html.text, /Thanks,\nAshutosh Bajpai$/);
+test("email draft: team greeting, column order, no per-person line, escaping", () => {
+  const m = review.draftEmail({ to: [{ name: "Priya Shah", email: "p@x.com" }, { name: "Rohit Rao", email: "r@x.com" }], segment: "O3 Male", date: "2026-11-29", topParameters: [{ name: "A <b>", failPct: 50 }], perQa: [{ name: "Priya Shah", calls: 1 }], rows: [{ callId: "<script>x</script>", segment: "O3 Male", failedParameters: ["A <b>"], qaName: "Priya Shah" }] }, { senderName: "Ashutosh Bajpai" });
+  assert.equal(m.subject, "Auto QA fails to review: O3 Male, 29 November 2026 (1 call)");
+  assert.match(m.html, /<th[^>]*>Parameter<\/th><th[^>]*>Call ID<\/th><th[^>]*>Segment<\/th><th[^>]*>QA name<\/th>/);
+  assert.ok(!m.html.includes("<script>"));
+  assert.match(m.html, /&lt;script&gt;/);
+  assert.match(m.text, /^Hi team,/);
+  assert.ok(!/assigned to you/i.test(m.text + m.html));
+  assert.ok(!/Priya,/.test(m.text));
+  assert.match(m.text, /Calls per QA: Priya Shah: 1\./);
+  assert.match(m.text, /Thanks,\nAshutosh Bajpai$/);
 });
 
 test("QA list validation", () => {

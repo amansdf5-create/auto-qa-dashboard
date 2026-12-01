@@ -28,9 +28,25 @@
     const res = await api("/api/review/mail-status");
     if (!res.ok) return;
     const st = await res.json();
+    const via = { gmail_oauth: "Gmail (signed in)", gmail_api: "Gmail API", smtp: "Gmail SMTP" }[st.transport] || st.transport;
+    const btn = "ml-2 px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold";
+    if (st.transport === "gmail_oauth") {
+      $("review-mail-status").innerHTML = st.ready
+        ? `Sends from <strong>${esc(st.from)}</strong> via ${via} <a href="/api/review/oauth/start" class="${btn}">Reconnect</a><button onclick="ReviewMailer.disconnectGmail(this)" class="${btn}">Disconnect</button>`
+        : `<span class="text-amber-700">Gmail is not connected yet. Sign in once as <strong>${esc(st.from || "the sender")}</strong>.</span> <a href="/api/review/oauth/start" class="${btn}">Connect Gmail</a>
+           <div class="text-[10px] text-slate-500 mt-1">Redirect URI to allow in Google Cloud for this client: <code>${esc(st.redirectUri)}</code></div>`;
+      return;
+    }
     $("review-mail-status").innerHTML = st.ready
-      ? `Sends from <strong>${esc(st.from)}</strong> via ${st.transport === "gmail_api" ? "Gmail API" : "Gmail SMTP"}`
+      ? `Sends from <strong>${esc(st.from)}</strong> via ${via}`
       : `<span class="text-amber-700">Sending is not set up on the server yet: you can preview, not send.</span>`;
+  }
+
+  // two clicks to disconnect (no browser dialogs)
+  async function disconnectGmail(b) {
+    if (b && b.dataset.armed !== "1") { b.dataset.armed = "1"; b.innerText = "Click again to disconnect"; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ""; b.innerText = "Disconnect"; } }, 6000); return; }
+    await apiWrite("/api/review/oauth/disconnect", { body: "{}" });
+    loadStatus();
   }
 
   async function loadRecipients() {
@@ -84,13 +100,13 @@
     const mailHtml = p.emails.map((m, i) => `
       <details class="border border-[#EAECF0] rounded-xl" ${i === 0 ? "open" : ""}>
         <summary class="px-3 py-2 cursor-pointer text-xs flex flex-wrap gap-x-3 gap-y-0.5 items-center">
-          <span class="font-bold text-slate-900">${esc(m.to.name)}</span><span class="text-slate-500">${esc(m.to.email)}</span>
+          <span class="font-bold text-slate-900">${esc(m.segment)}</span><span class="text-slate-500">to ${esc(m.to.map(t => t.name + " <" + t.email + ">").join(", "))}</span>
           <span class="text-slate-700">${esc(m.subject)}</span>
         </summary>
         <div class="px-3 pb-3 overflow-x-auto">
           <table class="text-left border-collapse mt-1">
-            <thead><tr class="text-[11px] text-slate-700">${["Call ID", "Segment", "Failed parameter(s)", "QA name"].map(h => `<th class="border border-slate-200 bg-slate-50 px-2 py-1">${h}</th>`).join("")}</tr></thead>
-            <tbody>${m.rows.slice(0, 50).map(r => `<tr class="text-[11px]"><td class="border border-slate-200 px-2 py-1 font-mono">${esc(r.callId)}</td><td class="border border-slate-200 px-2 py-1">${esc(r.segment)}</td><td class="border border-slate-200 px-2 py-1">${esc(r.failedParameters.join(", "))}</td><td class="border border-slate-200 px-2 py-1">${esc(r.qaName)}</td></tr>`).join("")}</tbody>
+            <thead><tr class="text-[11px] text-slate-700">${["Parameter", "Call ID", "Segment", "QA name"].map(h => `<th class="border border-slate-200 bg-slate-50 px-2 py-1">${h}</th>`).join("")}</tr></thead>
+            <tbody>${m.rows.slice(0, 50).map(r => `<tr class="text-[11px]"><td class="border border-slate-200 px-2 py-1">${esc(r.failedParameters.join(", "))}</td><td class="border border-slate-200 px-2 py-1 font-mono">${esc(r.callId)}</td><td class="border border-slate-200 px-2 py-1">${esc(r.segment)}</td><td class="border border-slate-200 px-2 py-1">${esc(r.qaName)}</td></tr>`).join("")}</tbody>
           </table>
           ${m.rows.length > 50 ? `<p class="text-[10px] text-slate-500 mt-1">Showing 50 of ${fmt(m.rows.length)} rows here; the email has all of them.</p>` : ""}
         </div>
@@ -183,5 +199,5 @@
     setTimeout(closeQaList, 700);
   }
 
-  window.ReviewMailer = { onAnalysis, preview, send, openQaList, closeQaList, saveQaList, _state: R };
+  window.ReviewMailer = { disconnectGmail, onAnalysis, preview, send, openQaList, closeQaList, saveQaList, _state: R };
 })();

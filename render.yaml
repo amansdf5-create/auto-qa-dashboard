@@ -28,8 +28,15 @@ services:
         value: ashutoshbajpai@traya.health
       - key: MAIL_FROM_NAME       # display name and email sign-off
         value: Ashutosh Bajpai
-      - key: MAIL_TRANSPORT       # auto (default) | gmail_api | smtp
+      - key: MAIL_TRANSPORT       # auto (default) | gmail_oauth | gmail_api | smtp
         value: auto
+      # Gmail sign-in (OAuth web client from Google Cloud). Paste values here, never in the repo.
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_TOKEN_ENC      # encrypted token shown after "Connect Gmail"; keeps it across restarts
+        sync: false
       - key: QA_RECIPIENTS        # "Name, email, Segment; Segment" per QA, separated by |
         sync: false
       # Only for the SMTP fallback (Gmail app password of MAIL_FROM):

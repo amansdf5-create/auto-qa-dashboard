@@ -37,7 +37,7 @@ On the Parameter Summary tab, after an Auto QA export is uploaded, admins see **
 
 1. Pick a day (from `evaluated_at`, IST). Defaults: top 5 parameters, at least 10 evaluated calls per parameter.
 2. **Preview emails**: per segment (`group_code`), the top 5 parameters by Fail % for that day, every call that failed any of them, and the split between that segment's QAs (round robin, so counts differ by at most one).
-3. **Send emails** (click twice to confirm). Each QA gets one email from `MAIL_FROM` with a table: Call ID, Segment, Failed parameter(s), QA name.
+3. **Send emails** (click twice to confirm). One email per segment goes from `MAIL_FROM` to all of that segment's QAs, addressed "Hi team", with a "Calls per QA" line and a table: Parameter, Call ID, Segment, QA name (rows grouped by QA).
 
 Guards: a preview can be sent once; sending the same segment and day again needs an explicit "Send again anyway"; every send is logged (`GET /api/review/log`). Segments with no QA mapped are listed as warnings and skipped.
 
@@ -45,6 +45,12 @@ Guards: a preview can be sent once; sending the same segment and day again needs
 
 **Sending setup** (pick one):
 
+- *Gmail sign-in (in use)*: OAuth web client `967141167784-...apps.googleusercontent.com` in Google Cloud project `double-scholar-516412-p1`.
+  1. Google Cloud > APIs and Services: enable the **Gmail API**; on the OAuth consent screen set user type **Internal** and add scope `gmail.send`.
+  2. Credentials > the web client > Authorised redirect URIs: add `https://auto-qa-dashboard.onrender.com/api/review/oauth/callback` (the dashboard shows the exact value).
+  3. Render settings: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `MAIL_FROM=ashutoshbajpai@traya.health`.
+  4. In the dashboard: Parameter Summary > Daily fail review emails > **Connect Gmail**, sign in as `MAIL_FROM`. Any other account is refused.
+  5. Render free has no disk: copy the encrypted value shown after sign-in into `GMAIL_TOKEN_ENC` on Render so the connection survives restarts. It only works with this server's `SESSION_SECRET`.
 - *Gmail API (recommended)*: uses the existing `GOOGLE_SERVICE_ACCOUNT_JSON`. A Google Workspace admin opens Admin console > Security > Access and data control > API controls > Domain-wide delegation, adds the service account's client ID with scope `https://www.googleapis.com/auth/gmail.send`, and enables the Gmail API in the service account's Google Cloud project. Set `MAIL_FROM`. Runs over HTTPS, so it works on Render free.
 - *SMTP fallback*: turn on 2-step verification for `MAIL_FROM`, create an app password, set `SMTP_PASS` (and `MAIL_TRANSPORT=smtp`). Render free blocks outbound SMTP ports, so this needs a paid instance.
 
