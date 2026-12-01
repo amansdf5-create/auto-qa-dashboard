@@ -157,6 +157,21 @@ test("sync job token works only as a Bearer header and returns a summary only", 
   if (r.status === 200) assert.ok(!("syncedSheets" in r.body));
 });
 
+test("async sync returns immediately with syncing status and completes cleanly", async () => {
+  const { cookie } = await login("admin-password-456");
+  const t0 = Date.now();
+  const r = await call("POST", "/api/live-sheet/sync?async=1", { cookie });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.syncing, true);
+  assert.ok(Date.now() - t0 < 2000, "async sync took too long to return");
+  // Wait for background sync to finish before server closes
+  for (let i = 0; i < 60; i++) {
+    const st = await call("GET", "/api/live-sheet/status", { cookie });
+    if (!st.body.syncing) break;
+    await new Promise(res => setTimeout(res, 1000));
+  }
+});
+
 test("API responses are never cached and carry a strict Content Security Policy", async () => {
   const { cookie } = await login("viewer-password-123");
   const r = await call("GET", "/api/segments", { cookie });

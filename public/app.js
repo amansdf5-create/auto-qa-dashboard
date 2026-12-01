@@ -1917,10 +1917,34 @@ function formatAgo(iso) {
   return h < 48 ? `${h} h ago` : new Date(iso).toLocaleString();
 }
 
+async function readJsonSafe(res) {
+  const txt = await res.text();
+  if (!txt) {
+    if (!res.ok) throw new Error(`Server returned HTTP ${res.status} with an empty response`);
+    return {};
+  }
+  try {
+    return JSON.parse(txt);
+  } catch (e) {
+    throw new Error(`Server returned invalid response (HTTP ${res.status})`);
+  }
+}
+
+async function pollSyncUntilDone(onProgress, timeoutMs = 180000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 1200));
+    const st = await checkLiveSheetStatus();
+    if (st && onProgress) onProgress(st);
+    if (st && !st.syncing) return st;
+  }
+  throw new Error("Sync is still running in the background; check Sync Status in a moment.");
+}
+
 async function checkLiveSheetStatus() {
   try {
     const res = await api("/api/live-sheet/status");
-    const status = await res.json();
+    const status = await readJsonSafe(res);
     const dot = document.getElementById("live-indicator-dot");
     const text = document.getElementById("live-indicator-text");
     const lastSyncTime = document.getElementById("live-sync-last-time");
@@ -1931,7 +1955,8 @@ async function checkLiveSheetStatus() {
     const problems = sheets.length - okCount + (status.segmentErrors || []).length;
 
     if (dot) dot.className = `w-2.5 h-2.5 rounded-full ${problems || stale ? "bg-amber-400" : "bg-emerald-500 animate-pulse"}`;
-    if (text) text.innerText = status.syncing ? "Syncing..." : `${okCount}/${sheets.length} sheets synced`;
+    const prog = status.syncing && status.progress ? ` (${status.progress.done}/${status.progress.total})` : "";
+    if (text) text.innerText = status.syncing ? `Syncing${prog}...` : `${okCount}/${sheets.length} sheets synced`;
     if (lastSyncTime) lastSyncTime.innerText = `Last successful sync: ${formatAgo(status.lastSuccessAt)}${stale ? " (stale)" : ""}`;
     state.lastSyncedAt = state.lastSyncedAt || status.lastSuccessAt;
 
@@ -1983,22 +2008,38 @@ async function triggerManualLiveSync() {
   if (btn) btn.disabled = true;
 
   try {
-    const res = await apiWrite("/api/live-sheet/sync");
-    const result = await res.json();
-    if (result.reason === "sync_in_progress") {
-      if (statusMsg) statusMsg.innerHTML = `<span class="text-amber-600">A sync is already running. Try again in a minute.</span>`;
-    } else if (result.success || result.partial) {
+    const res = await apiWrite("/api/live-sheet/sync?async=1");
+    let result = await readJsonSafe(res);
+    if (!res.ok) throw new Error(result.error || `HTTP ${res.status}`);
+
+    if (result.syncing || result.started) {
+      const st = await pollSyncUntilDone(s => {
+        if (statusMsg && s.progress) {
+          statusMsg.innerHTML = `<span class="text-indigo-600">Syncing Google Sheets (${s.progress.done}/${s.progress.total} done)...</span>`;
+        }
+      });
+      const sheets = st.sheets || [];
+      const failed = sheets.filter(x => x.status !== "ok");
+      result = {
+        success: failed.length === 0 && sheets.length > 0,
+        partial: failed.length > 0 && failed.length < sheets.length,
+        syncedSheets: sheets,
+        error: failed.length === sheets.length ? "All sheets failed" : null
+      };
+    }
+
+    if (result.success || result.partial) {
       const failed = (result.syncedSheets || []).filter(x => x.status !== "ok");
       if (statusMsg) statusMsg.innerHTML = failed.length
         ? `<span class="text-amber-600">Synced with problems: ${esc(failed.map(f => `${f.name} (${f.error})`).join(", "))}</span>`
-        : `<span class="text-emerald-600">✓ All sheets synced at ${new Date().toLocaleTimeString()}${result.changedFiles && result.changedFiles.length ? "" : " (no changes)"}</span>`;
+        : `<span class="text-emerald-600">✓ All sheets synced at ${new Date().toLocaleTimeString()}</span>`;
       state.segmentCache = {}; // Invalidate cache
       await checkLiveSheetStatus();
       await loadSegments();
       await loadSegmentFull(state.currentSegment);
       showToast(failed.length ? "Sync finished with problems" : "✓ Google Sheets synced");
     } else {
-      if (statusMsg) statusMsg.innerHTML = `<span class="text-rose-600">✕ Sync failed: ${esc(result.error)}</span>`;
+      if (statusMsg) statusMsg.innerHTML = `<span class="text-rose-600">✕ Sync failed: ${esc(result.error || "Check sheet sharing settings")}</span>`;
     }
   } catch (e) {
     if (statusMsg) statusMsg.innerHTML = `<span class="text-rose-600">✕ Error: ${esc(e.message)}</span>`;
@@ -2082,9 +2123,23 @@ async function refreshDashboardLive(btn) {
   if (refreshText) refreshText.innerText = "Syncing Sheets...";
   
   try {
-    const res = await apiWrite("/api/live-sheet/sync");
-    const result = await res.json();
-    
+    const res = await apiWrite("/api/live-sheet/sync?async=1");
+    let result = await readJsonSafe(res);
+    if (!res.ok) throw new Error(result.error || `HTTP ${res.status}`);
+
+    if (result.syncing || result.started) {
+      const st = await pollSyncUntilDone(s => {
+        if (refreshText && s.progress) refreshText.innerText = `Syncing (${s.progress.done}/${s.progress.total})...`;
+      });
+      const sheets = st.sheets || [];
+      const okCount = sheets.filter(x => x.status === "ok").length;
+      result = {
+        success: okCount === sheets.length && sheets.length > 0,
+        partial: okCount > 0 && okCount < sheets.length,
+        error: okCount === 0 ? "all sheets failed, see the sync panel" : null
+      };
+    }
+
     if (result.success || result.partial) {
       // Invalidate frontend cache
       state.segmentCache = {};
@@ -2104,13 +2159,14 @@ async function refreshDashboardLive(btn) {
       showToast(result.success ? "✓ Google Sheets synced" : "Synced with problems: check the sync panel");
     } else {
       if (refreshText) refreshText.innerText = "Sync Failed";
-      alert(result.reason === "sync_in_progress" ? "A sync is already running. Try again in a minute." : "Sync failed: " + (result.error || "all sheets failed, see the sync panel"));
+      showToast("Sync failed: " + (result.error || "check the sync panel"));
       if (refreshBtn) refreshBtn.disabled = false;
       if (refreshIcon) refreshIcon.classList.remove("animate-spin");
     }
   } catch (err) {
     console.error("Live refresh failed:", err);
     if (refreshText) refreshText.innerText = "Error";
+    showToast("Sync error: " + (err && err.message ? err.message : "unknown error"));
     if (refreshBtn) refreshBtn.disabled = false;
     if (refreshIcon) refreshIcon.classList.remove("animate-spin");
   }

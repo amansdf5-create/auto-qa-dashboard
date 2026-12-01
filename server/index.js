@@ -114,6 +114,14 @@ app.get("/api/pipeline/data", auth.requireViewer, wrap(req => {
 // Write endpoints (admin token)
 // ---------------------------------------------------------------------------
 app.post("/api/live-sheet/sync", auth.requireSyncAccess, wrap(async req => {
+  if (req.query.async === "1") {
+    const already = Boolean(dataService.syncing);
+    if (!already) {
+      dataService.syncAllLiveSheets().catch(e => console.error("[AsyncSync]", e && e.message ? e.message : e));
+    }
+    const st = dataService.getSyncStatus();
+    return { started: !already, syncing: true, reason: already ? "sync_in_progress" : null, progress: st.progress };
+  }
   const r = await dataService.syncAllLiveSheets();
   // The scheduled job only needs a summary; GitHub Actions logs should not carry sheet details
   if (!req.session) return { success: r.success, partial: r.partial, reason: r.reason, sheetsOk: (r.syncedSheets || []).filter(s => s.status === "ok").length, sheetsTotal: (r.syncedSheets || []).length };

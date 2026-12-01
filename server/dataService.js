@@ -4,6 +4,7 @@ const XLSX = require("xlsx");
 const path = require("path");
 const fs = require("fs");
 const zlib = require("zlib");
+const crypto = require("crypto");
 const { parseRows } = require("./sheetParser");
 const { SEGMENTS, LIVE_SHEETS, sheetUrlFor } = require("./segments");
 const store = require("./store");
@@ -12,7 +13,8 @@ const googleAuth = require("./googleAuth");
 const CACHE_VERSION = 5; // bump whenever the parsed shape or the parsing rules change
 const DOWNLOADS_DIR = path.join(__dirname, "..", "downloads");
 const COMPACT_CACHE_FILE = path.join(__dirname, "compact_cache.json.gz");
-const SYNC_TIMEOUT_MS = 60 * 1000;
+const SYNC_TIMEOUT_MS = 90 * 1000;
+const CSV_TIMEOUT_MS = 30 * 1000;
 const STALE_LOCK_MS = 15 * 60 * 1000;
 const MAX_EXPORT_BYTES = 60 * 1024 * 1024;
 
@@ -85,10 +87,49 @@ async function downloadSheetExport(sheetId) {
   return buf;
 }
 
+function sha256(buf) {
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
+
+function fileSha256(filePath) {
+  return fs.existsSync(filePath) ? sha256(fs.readFileSync(filePath)) : null;
+}
+
 function writeFileAtomic(filePath, buf) {
   const tmp = `${filePath}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, buf);
   fs.renameSync(tmp, filePath);
+}
+
+// Fast tab discovery for public Google Sheets (lists visible tabs & gids in ~1s)
+async function fetchSheetTabMap(sheetId) {
+  const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/htmlview`;
+  const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(20000) });
+  if (!res.ok) return null;
+  const html = await res.text();
+  if (!html.includes("items.push(")) return null;
+  const tabs = [];
+  for (const m of html.matchAll(/items\.push\(\{name:\s*"([^"]+)",\s*pageUrl:[^}]*gid=(\d+)/g)) {
+    let name = m[1];
+    try { name = JSON.parse(`"${m[1]}"`); } catch (e) { /* keep raw */ }
+    tabs.push({ name, gid: m[2] });
+  }
+  return tabs.length ? tabs : null;
+}
+
+async function downloadTabCsv(sheetId, gid) {
+  const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/export?format=csv&gid=${encodeURIComponent(gid)}`;
+  const headers = await googleAuth.authHeaders();
+  const res = await fetch(url, { headers, redirect: "follow", signal: AbortSignal.timeout(CSV_TIMEOUT_MS) });
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { code: res.status });
+  const len = Number(res.headers.get("content-length") || 0);
+  if (len > MAX_EXPORT_BYTES) throw new Error(`export too large (${len} bytes)`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const head = buf.slice(0, 128).toString("utf-8").trimStart().toLowerCase();
+  if (head.startsWith("<!doctype") || head.startsWith("<html")) {
+    throw new Error("Google returned a web page instead of a CSV export");
+  }
+  return buf;
 }
 
 // ---------------------------------------------------------------------------
@@ -211,7 +252,7 @@ class CRMDataService {
       const segments = {};
       for (const [id, seg] of this.segments) segments[id] = packSegment(seg);
       const payload = { version: CACHE_VERSION, savedAt: new Date().toISOString(), segments };
-      const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload)), { level: 9 });
+      const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload)), { level: 6 });
       writeFileAtomic(COMPACT_CACHE_FILE, gz);
       console.log(`[Cache] Saved ${this.segments.size} segments (${(gz.length / 1048576).toFixed(2)} MB).`);
     } catch (e) {
@@ -220,7 +261,7 @@ class CRMDataService {
   }
 
   // ----- parsing -----------------------------------------------------------
-  // Parses every segment whose file is in `fileNames` (null = all), one sheet at a time.
+  // Parses every segment whose file is in `fileNames` (null = all), reading only target sheets per workbook.
   parseFiles(fileNames) {
     const byFile = new Map();
     for (const def of this.allSegmentDefs()) {
@@ -241,27 +282,41 @@ class CRMDataService {
         defs.forEach(d => this.setSegmentError(d, `Could not open ${fileName}: ${e.message}`));
         continue;
       }
+      const matched = [];
       for (const def of defs) {
         const sheetName = pickSheetName(available, def.sheetNames);
         if (!sheetName) {
           this.setSegmentError(def, `None of the tabs [${def.sheetNames.join(" | ")}] exist in ${fileName}`);
           continue;
         }
-        try {
-          let wb = XLSX.readFile(filePath, { ...READ_OPTS, sheets: [sheetName] });
-          const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, raw: true });
-          wb = null;
-          const result = parseRows(rows, { segmentId: def.id, overrides: this.overrides });
-          if (!result) {
-            this.setSegmentError(def, `Tab "${sheetName}" has no data rows`);
-            continue;
+        matched.push({ def, sheetName });
+      }
+      if (!matched.length) continue;
+
+      let wb = null;
+      try {
+        const targetSheets = [...new Set(matched.map(m => m.sheetName))];
+        wb = XLSX.readFile(filePath, { ...READ_OPTS, sheets: targetSheets });
+        for (const { def, sheetName } of matched) {
+          try {
+            const ws = wb.Sheets[sheetName];
+            const rows = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, raw: true }) : null;
+            const result = parseRows(rows, { segmentId: def.id, overrides: this.overrides });
+            if (!result) {
+              this.setSegmentError(def, `Tab "${sheetName}" has no data rows`);
+              continue;
+            }
+            this.segments.set(def.id, this.buildSegment(def, sheetName, result));
+            parsed++;
+          } catch (e) {
+            console.error(`[Parse] ${def.id}:`, e.message);
+            this.setSegmentError(def, e.message);
           }
-          this.segments.set(def.id, this.buildSegment(def, sheetName, result));
-          parsed++;
-        } catch (e) {
-          console.error(`[Parse] ${def.id}:`, e.message);
-          this.setSegmentError(def, e.message);
         }
+      } catch (e) {
+        matched.forEach(({ def }) => this.setSegmentError(def, e.message));
+      } finally {
+        wb = null;
       }
     }
     if (parsed > 0) {
@@ -345,33 +400,104 @@ class CRMDataService {
     return list;
   }
 
+  async syncOneSheet(sheet) {
+    const target = path.join(DOWNLOADS_DIR, path.basename(sheet.fileName));
+    const defs = this.allSegmentDefs().filter(d => d.fileName === sheet.fileName);
+
+    // Fast path: for public workbooks where all required tabs are visible, export only those tabs as CSV (~2-6s vs ~40s xlsx)
+    if (!googleAuth.serviceAccountEmail() && defs.length > 0) {
+      try {
+        const tabs = await fetchSheetTabMap(sheet.sheetId);
+        if (tabs) {
+          const available = tabs.map(t => t.name);
+          const resolved = defs.map(def => {
+            const name = pickSheetName(available, def.sheetNames);
+            const tab = name ? tabs.find(t => t.name === name) : null;
+            return { def, tab };
+          });
+          if (resolved.every(r => r.tab)) {
+            this.syncState.tabHashes = this.syncState.tabHashes || {};
+            let totalBytes = 0;
+            let anyTabChanged = false;
+            await Promise.all(resolved.map(async ({ def, tab }) => {
+              const csvBuf = await downloadTabCsv(sheet.sheetId, tab.gid);
+              totalBytes += csvBuf.length;
+              const h = sha256(csvBuf);
+              if (this.syncState.tabHashes[def.id] === h && this.segments.has(def.id)) {
+                return; // unchanged tab: skip parsing
+              }
+              let wb = XLSX.read(csvBuf.toString("utf-8"), { type: "string", raw: true });
+              const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true });
+              wb = null;
+              const result = parseRows(rows, { segmentId: def.id, overrides: this.overrides });
+              if (!result) {
+                this.setSegmentError(def, `Tab "${tab.name}" has no data rows`);
+                return;
+              }
+              this.segments.set(def.id, this.buildSegment(def, tab.name, result));
+              this.syncState.tabHashes[def.id] = h;
+              anyTabChanged = true;
+            }));
+            return {
+              result: { id: sheet.id, name: sheet.name, status: "ok", mode: "csv", changed: anyTabChanged, bytes: totalBytes, at: new Date().toISOString() },
+              xlsxChanged: null,
+              csvChanged: anyTabChanged
+            };
+          }
+        }
+      } catch (e) {
+        console.warn(`[Sync] Fast CSV path fallback for ${sheet.name}: ${e.message}`);
+      }
+    }
+
+    // Fallback path: full .xlsx export (supports hidden tabs & private service-account sheets)
+    const buf = await downloadSheetExport(sheet.sheetId);
+    const nextHash = sha256(buf);
+    const prevHash = fileSha256(target);
+    const isChanged = !prevHash || prevHash !== nextHash;
+    if (isChanged) writeFileAtomic(target, buf);
+    return {
+      result: { id: sheet.id, name: sheet.name, status: "ok", mode: "xlsx", changed: isChanged, bytes: buf.length, at: new Date().toISOString() },
+      xlsxChanged: isChanged ? path.basename(sheet.fileName) : null,
+      csvChanged: false
+    };
+  }
+
   async syncAllLiveSheets() {
     if (this.syncing && Date.now() - this.syncing.startedAt < STALE_LOCK_MS) {
       return { success: false, reason: "sync_in_progress", startedAt: new Date(this.syncing.startedAt).toISOString() };
     }
-    this.syncing = { startedAt: Date.now() };
+    const sheets = this.liveSheetList();
+    this.syncing = { startedAt: Date.now(), done: 0, total: sheets.length };
     const startedAt = new Date().toISOString();
     try {
-      const results = [];
-      const changed = [];
-      for (const sheet of this.liveSheetList()) {
-        const target = path.join(DOWNLOADS_DIR, path.basename(sheet.fileName));
+      const outcomes = await Promise.all(sheets.map(async sheet => {
         try {
-          const buf = await downloadSheetExport(sheet.sheetId);
-          const prev = fs.existsSync(target) ? fs.readFileSync(target) : null;
-          const isChanged = !prev || !prev.equals(buf);
-          if (isChanged) {
-            writeFileAtomic(target, buf);
-            changed.push(path.basename(sheet.fileName));
-          }
-          results.push({ id: sheet.id, name: sheet.name, status: "ok", changed: isChanged, bytes: buf.length, at: new Date().toISOString() });
+          return await this.syncOneSheet(sheet);
         } catch (e) {
           const reason = e.name === "TimeoutError" ? `timed out after ${SYNC_TIMEOUT_MS / 1000}s` : e.message;
           console.warn(`[Sync] ${sheet.name}: ${reason}`);
-          results.push({ id: sheet.id, name: sheet.name, status: "error", error: reason, at: new Date().toISOString() });
+          return {
+            result: { id: sheet.id, name: sheet.name, status: "error", error: reason, at: new Date().toISOString() },
+            xlsxChanged: null,
+            csvChanged: false
+          };
+        } finally {
+          if (this.syncing) this.syncing.done++;
         }
+      }));
+
+      const results = outcomes.map(o => o.result);
+      const changedXlsx = outcomes.map(o => o.xlsxChanged).filter(Boolean);
+      const anyCsvChanged = outcomes.some(o => o.csvChanged);
+      const changed = results.filter(r => r.changed).map(r => r.name);
+
+      if (changedXlsx.length) {
+        this.parseFiles(changedXlsx);
+      } else if (anyCsvChanged) {
+        this.dataVersion++;
+        this.saveCache();
       }
-      if (changed.length) this.parseFiles(changed);
 
       const ok = results.filter(r => r.status === "ok").length;
       this.syncState.lastAttemptAt = startedAt;
@@ -389,6 +515,7 @@ class CRMDataService {
     const segErrors = [...this.segments.values()].filter(s => s.error).map(s => ({ id: s.id, name: s.name, error: s.error }));
     return {
       syncing: Boolean(this.syncing),
+      progress: this.syncing ? { done: this.syncing.done, total: this.syncing.total } : null,
       lastAttemptAt: this.syncState.lastAttemptAt,
       lastSuccessAt: this.syncState.lastSuccessAt,
       autoSyncMinutes: Number(process.env.AUTO_SYNC_MINUTES || 30),
