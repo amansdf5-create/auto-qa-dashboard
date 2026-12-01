@@ -183,7 +183,7 @@ async function startApp() {
   // Handle URL hash view if present
   if (window.location.hash) {
     const view = window.location.hash.replace("#", "").toLowerCase();
-    if (["dashboard", "vertical", "calls", "auditors", "pipeline", "dumps"].includes(view)) {
+    if (["dashboard", "vertical", "calls", "auditors", "pipeline", "dumps", "review"].includes(view)) {
       switchView(view);
     }
   }
@@ -1666,6 +1666,8 @@ function switchView(viewName) {
   if (viewPipeline) viewPipeline.classList.toggle("hidden", viewName !== "pipeline");
   const viewDumps = document.getElementById("view-dumps");
   if (viewDumps) viewDumps.classList.toggle("hidden", viewName !== "dumps");
+  const viewReview = document.getElementById("view-review");
+  if (viewReview) viewReview.classList.toggle("hidden", viewName !== "review");
 
   const titles = {
     dashboard: "Dashboard",
@@ -1673,7 +1675,8 @@ function switchView(viewName) {
     calls: "Call Explorer",
     auditors: "Auditors Hub",
     pipeline: "Accuracy Pipeline",
-    dumps: "Parameter Summary"
+    dumps: "Parameter Summary",
+    review: "Daily Fail Review"
   };
   const pageTitle = document.getElementById("page-title");
   if (pageTitle) pageTitle.innerText = titles[viewName] || "Dashboard";
@@ -1684,6 +1687,7 @@ function switchView(viewName) {
 
   if (viewName === "vertical") renderVerticalAccuracy();
   if (viewName === "dumps" && window.DumpAnalyzer) window.DumpAnalyzer.onShow();
+  if (viewName === "review" && window.ReviewMailer) window.ReviewMailer.onShow();
   if (viewName === "pipeline") {
     loadPipelineConfig();
     loadPipelineData(state.currentSegment);

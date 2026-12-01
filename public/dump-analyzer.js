@@ -126,9 +126,14 @@
   // Rendering
   // ---------------------------------------------------------------------------
   function setStatus(text, kind) {
+    const cls = `text-[11px] mt-2 min-h-[16px] ${kind === "error" ? "text-rose-600" : "text-slate-500"}`;
     const el = $("dump-status");
-    el.className = `text-[11px] mt-2 min-h-[16px] ${kind === "error" ? "text-rose-600" : "text-slate-500"}`;
-    el.innerText = text || "";
+    if (el) { el.className = cls; el.innerText = text || ""; }
+    const rel = $("review-upload-status");
+    if (rel) {
+      rel.className = `text-[11px] ${kind === "error" ? "text-rose-600" : "text-slate-500"} ${text ? "" : "hidden"}`;
+      rel.innerText = text || "";
+    }
   }
   function setProgress(p) {
     const bar = $("dump-progress");

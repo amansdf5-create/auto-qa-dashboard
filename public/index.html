@@ -68,6 +68,13 @@
               </div>
               <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">Upload</span>
             </button>
+            <button onclick="switchView('review')" id="nav-review" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="mail" class="w-4 h-4 text-slate-400"></i>
+                <span>Daily Fail Review</span>
+              </div>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-100">Email</span>
+            </button>
           </nav>
         </div>
 
@@ -128,8 +135,8 @@
         </div>
 
         <!-- Global Search & Actions -->
-        <div class="flex items-center gap-2.5 shrink-0">
-          <div class="relative w-52 sm:w-60 xl:w-64">
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="relative w-44 sm:w-48 xl:w-60">
             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
             <input 
               type="text" 
@@ -847,25 +854,64 @@
                 </table>
               </div>
             </div>
+          </div>
+        </div>
 
-            <!-- Daily fail review emails (admins only) -->
-            <div id="review-panel" class="admin-only hidden bg-white rounded-2xl border border-[#EAECF0] overflow-hidden">
-              <div class="p-4 border-b border-[#EAECF0] flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <!-- ================================================================= -->
+        <!-- VIEW 7: DAILY FAIL REVIEW EMAILS (Admins, below Parameter Summary) -->
+        <!-- ================================================================= -->
+        <div id="view-review" class="hidden space-y-5">
+          <!-- Viewer notice -->
+          <div id="review-viewer-only" class="hidden bg-white p-6 rounded-2xl border border-[#EAECF0] shadow-xs">
+            <h2 class="text-base font-bold text-slate-900">Daily Fail Review Emails</h2>
+            <p class="text-xs text-slate-500 mt-1">Admin login is required to map QAs, connect Gmail, preview top failing parameters, and send daily fail review emails.</p>
+          </div>
+
+          <!-- Admin workspace -->
+          <div id="review-admin-area" class="space-y-5">
+            <!-- Header & Setup card (always visible so admin can configure QA mapping & Gmail before/after upload) -->
+            <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs space-y-3">
+              <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
-                  <h3 class="text-sm font-bold text-slate-900">Daily fail review emails</h3>
-                  <p class="text-[11px] text-slate-500">For the chosen day, each segment's top parameters by Fail % are picked, every call that failed any of them is listed, and the calls are split evenly among that segment's QAs. Nothing is sent until you confirm.</p>
+                  <h2 class="text-base font-bold text-slate-900 tracking-tight">Daily Fail Review Emails</h2>
+                  <p class="text-[11px] text-slate-500 mt-0.5">Pick a day from your uploaded Auto QA export: each segment's top failing parameters are selected, failed calls are split evenly across its mapped QAs, and you can preview every email before sending.</p>
                 </div>
-                <button onclick="ReviewMailer.openQaList()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs flex items-center gap-1.5 whitespace-nowrap">
-                  <i data-lucide="users" class="w-3.5 h-3.5 text-slate-500"></i><span>QA mapping</span><span id="review-qa-count" class="text-slate-400"></span>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                  <button onclick="ReviewMailer.openQaList()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs flex items-center gap-1.5 whitespace-nowrap">
+                    <i data-lucide="users" class="w-3.5 h-3.5 text-slate-500"></i><span>QA mapping</span><span id="review-qa-count" class="text-slate-400"></span>
+                  </button>
+                  <button onclick="DumpAnalyzer.pickFile()" class="px-3.5 py-1.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 whitespace-nowrap">
+                    <i data-lucide="upload" class="w-3.5 h-3.5"></i><span>Upload Export</span>
+                  </button>
+                </div>
+              </div>
+              <div id="review-mail-status" class="text-[11px] text-slate-500 pt-2 border-t border-[#EAECF0]"></div>
+              <p id="review-upload-status" class="hidden text-[11px] text-slate-500"></p>
+            </div>
+
+            <!-- Empty state when no dated dump is loaded yet -->
+            <div id="review-empty" class="bg-white p-8 rounded-2xl border border-dashed border-[#EAECF0] text-center space-y-3">
+              <p class="text-xs font-bold text-slate-800" id="review-empty-title">No Auto QA dump uploaded yet</p>
+              <p class="text-[11px] text-slate-500 max-w-lg mx-auto" id="review-empty-desc">Upload an Auto QA export CSV/Excel file (with an <span class="font-mono">evaluated_at</span> date column) here or in the Parameter Summary tab to pick a day and send review emails.</p>
+              <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button onclick="DumpAnalyzer.pickFile()" class="px-4 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i><span>Choose file</span>
+                </button>
+                <button onclick="switchView('dumps')" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs">
+                  Open Parameter Summary
                 </button>
               </div>
+            </div>
+
+            <!-- Active review controls & preview output -->
+            <div id="review-panel" class="hidden bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden">
+              <div id="review-file-bar" class="px-4 py-2.5 bg-slate-50 border-b border-[#EAECF0] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600"></div>
               <div class="p-4 flex flex-wrap items-end gap-3 border-b border-[#EAECF0]">
                 <div><label for="review-day" class="block text-[10px] font-bold text-slate-500 mb-1">Day (evaluated_at)</label><select id="review-day" class="px-2.5 py-1.5 border border-[#EAECF0] rounded-lg text-xs"></select></div>
                 <div><label for="review-topn" class="block text-[10px] font-bold text-slate-500 mb-1">Top parameters</label><input id="review-topn" type="number" min="1" max="20" value="5" class="w-20 px-2.5 py-1.5 border border-[#EAECF0] rounded-lg text-xs"></div>
                 <div><label for="review-min" class="block text-[10px] font-bold text-slate-500 mb-1">Min evaluated calls</label><input id="review-min" type="number" min="1" value="10" class="w-24 px-2.5 py-1.5 border border-[#EAECF0] rounded-lg text-xs"></div>
                 <div><label for="review-due" class="block text-[10px] font-bold text-slate-500 mb-1">Review due by</label><input id="review-due" maxlength="60" value="end of day tomorrow" class="w-48 px-2.5 py-1.5 border border-[#EAECF0] rounded-lg text-xs"></div>
-                <button onclick="ReviewMailer.preview()" class="px-4 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5"><i data-lucide="eye" class="w-3.5 h-3.5"></i><span>Preview emails</span></button>
-                <span id="review-mail-status" class="text-[11px] text-slate-500 ml-auto"></span>
+                <button onclick="ReviewMailer.preview()" class="px-4 py-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 whitespace-nowrap"><i data-lucide="eye" class="w-3.5 h-3.5"></i><span>Preview emails</span></button>
               </div>
               <div id="review-output" class="p-4 space-y-4"><p class="text-[11px] text-slate-500">Pick a day and click Preview emails.</p></div>
             </div>

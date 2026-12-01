@@ -1,20 +1,64 @@
 // Daily fail review emails (admins only). Lives inside the Parameter Summary tab.
 // Uses esc(), api(), apiWrite() and showToast() from app.js. Values from the file are escaped.
 (function () {
-  const R = { dumpId: null, preview: null, confirmArmed: false, recipients: [] };
+  const R = { dumpId: null, upload: null, preview: null, confirmArmed: false, recipients: [] };
   const $ = id => document.getElementById(id);
   const isAdmin = () => document.body.dataset.role === "admin";
   const fmt = n => Number(n || 0).toLocaleString("en-IN");
 
-  async function onAnalysis(dumpId, upload) {
+  function syncVisibility() {
+    const admin = isAdmin();
+    const viewerBox = $("review-viewer-only");
+    const adminBox = $("review-admin-area");
+    if (viewerBox) viewerBox.classList.toggle("hidden", admin);
+    if (adminBox) adminBox.classList.toggle("hidden", !admin);
+    if (!admin) return;
+
+    const hasDatedDump = Boolean(R.dumpId && R.upload && R.upload.meta && R.upload.meta.dateRange);
+    const empty = $("review-empty");
     const panel = $("review-panel");
-    if (!panel) return;
-    const show = Boolean(dumpId) && isAdmin() && upload && upload.facets && upload.meta.dateRange;
-    panel.classList.toggle("hidden", !show);
-    if (!show || dumpId === R.dumpId) return;
+    if (empty) empty.classList.toggle("hidden", hasDatedDump);
+    if (panel) panel.classList.toggle("hidden", !hasDatedDump);
+
+    if (empty && !hasDatedDump && R.dumpId) {
+      $("review-empty-title").innerText = "Uploaded file has no date column";
+      $("review-empty-desc").innerText = "Daily Fail Review needs an evaluated_at (or date) column so you can select a day. Upload a dated Auto QA export to continue.";
+    } else if (empty && !hasDatedDump) {
+      $("review-empty-title").innerText = "No Auto QA dump uploaded yet";
+      $("review-empty-desc").innerHTML = 'Upload an Auto QA export CSV/Excel file (with an <span class="font-mono">evaluated_at</span> date column) here or in the Parameter Summary tab to pick a day and send review emails.';
+    }
+  }
+
+  function onShow() {
+    syncVisibility();
+    if (isAdmin()) {
+      loadStatus();
+      loadRecipients();
+    }
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  async function onAnalysis(dumpId, upload) {
+    R.upload = upload || null;
+    if (!dumpId || !upload || !upload.facets || !upload.meta || !upload.meta.dateRange) {
+      R.dumpId = dumpId || null;
+      R.preview = null;
+      R.confirmArmed = false;
+      syncVisibility();
+      return;
+    }
+    if (dumpId === R.dumpId) { syncVisibility(); return; }
     R.dumpId = dumpId;
     R.preview = null;
     R.confirmArmed = false;
+    syncVisibility();
+
+    const bar = $("review-file-bar");
+    if (bar) {
+      bar.innerHTML = `
+        <div>Active dump: <strong class="text-slate-900">${esc(upload.file.name)}</strong> · ${fmt(upload.meta.calls)} calls · ${esc(upload.meta.dateRange.from)} to ${esc(upload.meta.dateRange.to)}</div>
+        <button onclick="switchView('dumps')" class="text-indigo-700 hover:underline font-semibold">View in Parameter Summary →</button>`;
+    }
     $("review-output").innerHTML = `<p class="text-[11px] text-slate-500">Pick a day and click Preview emails.</p>`;
     const res = await api(`/api/dump/${encodeURIComponent(dumpId)}/review/days`);
     if (!res.ok) return;
@@ -267,5 +311,5 @@
     if (R.source !== "saved_temporary") setTimeout(closeQaList, 900);
   }
 
-  window.ReviewMailer = { disconnectGmail, addQa, removeQa, addSegment, applyPaste, onAnalysis, preview, send, openQaList, closeQaList, saveQaList, _state: R };
+  window.ReviewMailer = { disconnectGmail, addQa, removeQa, addSegment, applyPaste, onAnalysis, onShow, preview, send, openQaList, closeQaList, saveQaList, _state: R };
 })();
