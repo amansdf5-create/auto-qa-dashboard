@@ -41,7 +41,7 @@ On the Parameter Summary tab, after an Auto QA export is uploaded, admins see **
 
 Guards: a preview can be sent once; sending the same segment and day again needs an explicit "Send again anyway"; every send is logged (`GET /api/review/log`). Segments with no QA mapped are listed as warnings and skipped.
 
-**QA list**: the "QA list" button, one line per QA: `Name, email, Segment; Segment` (segment as shown, for example `O3 Male`, or the code `O3_MALE_PROBEG`). On Render free there is no persistent disk, so also put the list in the `QA_RECIPIENTS` setting (lines separated by `|`); it is used whenever nothing is saved.
+**QA mapping**: admins click **QA mapping** in the header (or in the email panel). Every segment is listed (PC Male to Presales Male, plus any segment found in the upload); add a QA name and email under each one, or add another segment by name or `group_code`. The same QA can sit under several segments. "Paste a list instead" accepts `Name, email, Segment; Segment` per line. On Render free there is no persistent disk, so copy that text into the `QA_RECIPIENTS` setting (one QA per line, or separated by `|`); it is used whenever nothing is saved.
 
 **Sending setup** (pick one):
 

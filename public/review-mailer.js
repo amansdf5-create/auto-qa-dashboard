@@ -59,7 +59,7 @@
   }
   const SOURCE_NOTE = {
     env: "Loaded from the QA_RECIPIENTS setting on the server. Saving here overrides it until the server restarts.",
-    saved_temporary: "Saved on the server, but this host has no persistent disk: the list is lost on restart. Put it in the QA_RECIPIENTS setting on Render to keep it.",
+    saved_temporary: "This host has no persistent disk, so the mapping is lost on restart. To keep it, copy the text under \"Paste a list instead\" into the QA_RECIPIENTS setting on Render.",
     saved: "", none: ""
   };
 
@@ -169,34 +169,103 @@
   // ---------------------------------------------------------------------------
   // QA list editor
   // ---------------------------------------------------------------------------
+  // ---- QA mapping by segment ---------------------------------------------
+  const DEFAULT_SEGMENTS = ["PC Male", "PC Female", "O1 Male", "O1 Female", "O2 Male", "O2 Female", "O3 Male", "O3 Female", "O4 Male", "O4 Female", "O5 Male", "O5 Female", "Presales Male"];
+  const normSeg = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  let MAP = []; // [{ segment, qas: [{ name, email }] }]
+
+  function mapFromRecipients(list) {
+    const segs = [...DEFAULT_SEGMENTS];
+    if (R.preview) for (const s of R.preview.segments) segs.push(s.label);
+    for (const q of list) for (const s of q.segments) segs.push(s);
+    const out = [], seen = new Map();
+    for (const s of segs) { const k = normSeg(s); if (k && !seen.has(k)) { seen.set(k, out.length); out.push({ segment: s, qas: [] }); } }
+    for (const q of list) for (const s of q.segments) out[seen.get(normSeg(s))].qas.push({ name: q.name, email: q.email });
+    return out;
+  }
+
+  function readInputs() {
+    document.querySelectorAll("#qa-map-segments [data-seg]").forEach(card => {
+      const m = MAP[Number(card.dataset.seg)];
+      m.qas = [...card.querySelectorAll("[data-row]")].map(r => ({ name: r.querySelector("[data-f=name]").value.trim(), email: r.querySelector("[data-f=email]").value.trim() }));
+    });
+  }
+
+  function renderMap() {
+    const input = "px-2 py-1 border border-[#EAECF0] rounded-md text-xs w-full";
+    $("qa-map-segments").innerHTML = MAP.map((m, i) => `
+      <div data-seg="${i}" class="border border-[#EAECF0] rounded-xl p-3">
+        <div class="flex items-center justify-between mb-2">
+          <div class="text-xs font-bold text-slate-900">${esc(m.segment)} <span class="font-normal text-slate-500">(${m.qas.filter(q => q.email).length} QA${m.qas.filter(q => q.email).length === 1 ? "" : "s"})</span></div>
+          <button onclick="ReviewMailer.addQa(${i})" class="px-2 py-0.5 rounded-md border border-slate-200 text-[11px] font-semibold hover:bg-slate-50">+ Add QA</button>
+        </div>
+        ${m.qas.length ? m.qas.map((q, j) => `
+          <div data-row="${j}" class="grid grid-cols-[1fr_1.4fr_auto] gap-2 mb-1.5">
+            <input data-f="name" type="text" maxlength="80" placeholder="QA name" value="${esc(q.name)}" class="${input}">
+            <input data-f="email" type="email" maxlength="120" placeholder="name@traya.health" value="${esc(q.email)}" class="${input}">
+            <button onclick="ReviewMailer.removeQa(${i},${j})" class="px-2 text-slate-400 hover:text-rose-600 text-sm" aria-label="Remove">×</button>
+          </div>`).join("") : '<p class="text-[11px] text-slate-400">No QA yet. Emails for this segment will not be sent.</p>'}
+      </div>`).join("");
+  }
+
+  function setMsg(text, tone) {
+    const msg = $("qa-list-msg");
+    msg.className = `text-[11px] min-h-[16px] ${tone === "error" ? "text-rose-600" : tone === "ok" ? "text-emerald-700" : "text-amber-700"}`;
+    msg.innerText = text || "";
+  }
+
   async function openQaList() {
     await loadRecipients();
+    MAP = mapFromRecipients(R.recipients);
+    renderMap();
     $("qa-list-text").value = R.recipients.map(q => `${q.name}, ${q.email}, ${q.segments.join("; ")}`).join("\n");
-    $("qa-list-msg").className = "text-[11px] min-h-[16px] mt-1 text-amber-700";
-    $("qa-list-msg").innerText = SOURCE_NOTE[R.source] || "";
+    setMsg(SOURCE_NOTE[R.source] || "", "warn");
     $("qa-list-modal").classList.remove("hidden");
   }
   function closeQaList() { $("qa-list-modal").classList.add("hidden"); }
-
-  async function saveQaList() {
-    const msg = $("qa-list-msg");
+  function addQa(i) { readInputs(); MAP[i].qas.push({ name: "", email: "" }); renderMap(); }
+  function removeQa(i, j) { readInputs(); MAP[i].qas.splice(j, 1); renderMap(); }
+  function addSegment() {
+    readInputs();
+    const v = $("qa-map-new-segment").value.trim();
+    if (!v) return;
+    if (!MAP.some(m => normSeg(m.segment) === normSeg(v))) MAP.push({ segment: v, qas: [{ name: "", email: "" }] });
+    $("qa-map-new-segment").value = "";
+    renderMap();
+  }
+  function applyPaste() {
+    const list = [];
     const lines = $("qa-list-text").value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    const recipients = [];
     for (let i = 0; i < lines.length; i++) {
-      const parts = lines[i].split(/[,\t]/).map(s => s.trim());
-      if (parts.length < 3) { msg.className = "text-[11px] min-h-[16px] mt-1 text-rose-600"; msg.innerText = `Line ${i + 1}: write Name, email, segment(s)`; return; }
-      recipients.push({ name: parts[0], email: parts[1], segments: parts.slice(2).join(";").split(";").map(s => s.trim()).filter(Boolean) });
+      const parts = lines[i].split(/[,\t]/).map(x => x.trim());
+      if (parts.length < 3) return setMsg(`Pasted line ${i + 1}: write Name, email, segment(s)`, "error");
+      list.push({ name: parts[0], email: parts[1], segments: parts.slice(2).join(";").split(";").map(x => x.trim()).filter(Boolean) });
     }
-    const res = await apiWrite("/api/review/recipients", { body: JSON.stringify({ recipients }) });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) { msg.className = "text-[11px] min-h-[16px] mt-1 text-rose-600"; msg.innerText = body.error || "Could not save"; return; }
-    R.recipients = body.recipients;
-    R.source = body.source;
-    $("review-qa-count").innerText = `(${R.recipients.length})`;
-    msg.className = "text-[11px] min-h-[16px] mt-1 text-emerald-700";
-    msg.innerText = `Saved ${R.recipients.length} QA(s).`;
-    setTimeout(closeQaList, 700);
+    MAP = mapFromRecipients(list);
+    renderMap();
+    setMsg("Pasted list applied below. Click Save mapping to keep it.", "warn");
   }
 
-  window.ReviewMailer = { disconnectGmail, onAnalysis, preview, send, openQaList, closeQaList, saveQaList, _state: R };
+  async function saveQaList() {
+    readInputs();
+    const byEmail = new Map();
+    for (const m of MAP) for (const q of m.qas) {
+      if (!q.name && !q.email) continue;
+      if (!q.name || !q.email) return setMsg(`${m.segment}: every QA needs both a name and an email.`, "error");
+      const k = q.email.toLowerCase();
+      if (!byEmail.has(k)) byEmail.set(k, { name: q.name, email: q.email, segments: [] });
+      if (!byEmail.get(k).segments.includes(m.segment)) byEmail.get(k).segments.push(m.segment);
+    }
+    const res = await apiWrite("/api/review/recipients", { body: JSON.stringify({ recipients: [...byEmail.values()] }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return setMsg(body.error || "Could not save", "error");
+    R.recipients = body.recipients;
+    R.source = body.source;
+    $("qa-list-text").value = R.recipients.map(q => `${q.name}, ${q.email}, ${q.segments.join("; ")}`).join("\n");
+    const c = $("review-qa-count"); if (c) c.innerText = `(${R.recipients.length})`;
+    setMsg(`Saved ${R.recipients.length} QA(s).` + (SOURCE_NOTE[R.source] ? " " + SOURCE_NOTE[R.source] : ""), R.source === "saved_temporary" ? "warn" : "ok");
+    if (R.source !== "saved_temporary") setTimeout(closeQaList, 900);
+  }
+
+  window.ReviewMailer = { disconnectGmail, addQa, removeQa, addSegment, applyPaste, onAnalysis, preview, send, openQaList, closeQaList, saveQaList, _state: R };
 })();

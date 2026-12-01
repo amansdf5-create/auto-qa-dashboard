@@ -116,6 +116,8 @@ async function logout() {
 function applyRole(role) {
   state.role = role;
   document.body.dataset.role = role || "";
+  const qaBtn = document.getElementById("btn-qa-mapping");
+  if (qaBtn) qaBtn.classList.toggle("hidden", role !== "admin");
   const label = document.getElementById("user-role-label");
   if (label) label.innerText = role === "admin" ? "Admin" : "Viewer";
 }
