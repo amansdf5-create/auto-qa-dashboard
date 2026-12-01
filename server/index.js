@@ -1,304 +1,150 @@
 const express = require("express");
-const cors = require("cors");
 const multer = require("multer");
 const path = require("path");
-const fs = require("fs");
+const crypto = require("crypto");
 const dataService = require("./dataService");
+const PipelineService = require("./pipelineService");
+const store = require("./store");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
+const AUTO_SYNC_MINUTES = Math.max(0, Number(process.env.AUTO_SYNC_MINUTES || 30));
 
-app.use(cors());
-app.use(express.json());
-
-// Setup multer for uploading new segment Excel files
-const uploadDir = path.join(__dirname, "uploads");
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadDir),
-  filename: (req, file, cb) => {
-    const unique = `${Date.now()}-${file.originalname}`;
-    cb(null, unique);
-  }
-});
-const upload = multer({ storage });
-
-// Health check
-app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
-});
-
-// Live Sheet Status
-app.get("/api/live-sheet/status", (req, res) => {
-  try {
-    const config = dataService.liveConfig || {};
-    res.json({
-      connected: true,
-      url: config.url || null,
-      lastSyncedAt: config.lastSyncedAt || new Date().toISOString(),
-      autoSyncMinutes: config.autoSyncMinutes || 5,
-      sheets: [
-        { 
-          id: "o1_to_o4", 
-          name: "CRM Audit Sheet (O1 to O4)", 
-          url: "https://docs.google.com/spreadsheets/d/1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ", 
-          status: "Live Synced",
-          segments: ["O1 Male", "O1 Female", "O2 Male", "O2 Female", "O3 Male", "O3 Female", "O4 Male", "O4 Female"]
-        },
-        { 
-          id: "o5", 
-          name: "CRM Audit Sheet (O5)", 
-          url: "https://docs.google.com/spreadsheets/d/17pUelHxCzOBArAhB9WcOkqJPLXy-Z8ouzHYdcDxMyp4", 
-          status: "Live Synced",
-          segments: ["O5 Male", "O5 Female"]
-        },
-        { 
-          id: "pc_male", 
-          name: "PC Male Audit Sheet", 
-          url: "https://docs.google.com/spreadsheets/d/1tk_9ZS76bcVLxjEhOPbDxdP1pydDL-GhAYG2WG2Y9Ws", 
-          status: "Live Synced",
-          segments: ["PC Male"]
-        },
-        { 
-          id: "pc_female", 
-          name: "PC Female Audit Sheet", 
-          url: "https://docs.google.com/spreadsheets/d/13tlfM9yh4ICnHNEcz3ZBwsxU7rOrVloQdpsq_GlaFIU", 
-          status: "Live Synced",
-          segments: ["PC Female"]
-        },
-        { 
-          id: "presales", 
-          name: "Presales Audit Sheet", 
-          url: "https://docs.google.com/spreadsheets/d/1Djk5-jEOI95zB6sZdgMZZB4-69YYEktcHqeRzWfuJ0A", 
-          status: "Live Synced",
-          segments: ["Presales Male", "Presales Male (Oct)"]
-        }
-      ]
-    });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// Update Live Google Sheet URLs
-app.post("/api/live-sheet/update-sheets", async (req, res) => {
-  try {
-    const { sheets, autoSyncMinutes } = req.body;
-    if (autoSyncMinutes) {
-      dataService.liveConfig.autoSyncMinutes = parseInt(autoSyncMinutes, 10);
-    }
-    const result = await dataService.syncAllLiveSheets();
-    res.json(result);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// Connect to Live Google Sheet
-app.post("/api/live-sheet/connect", async (req, res) => {
-  try {
-    const { url, autoSyncMinutes } = req.body;
-    if (autoSyncMinutes) {
-      dataService.liveConfig.autoSyncMinutes = parseInt(autoSyncMinutes, 10);
-    }
-    const result = url 
-      ? await dataService.syncFromLiveGoogleSheet(url)
-      : await dataService.syncAllLiveSheets();
-    res.json(result);
-  } catch (e) {
-    res.status(400).json({ error: e.message });
-  }
-});
-
-// Manual Sync Now
-app.post("/api/live-sheet/sync", async (req, res) => {
-  try {
-    const result = await dataService.syncAllLiveSheets();
-    res.json(result);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// List all segments
-app.get("/api/segments", (req, res) => {
-  try {
-    const list = dataService.getSegmentsList();
-    res.json(list);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// Get available sheets from workbook
-app.get("/api/sheets", (req, res) => {
-  try {
-    const filePath = req.query.filePath;
-    const sheets = dataService.getAvailableSheets(filePath);
-    res.json(sheets);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// Query data for a segment with filters
-app.get("/api/data", (req, res) => {
-  try {
-    const segmentId = req.query.segment || "o1-male";
-    const data = dataService.querySegment(segmentId, req.query);
-    res.json(data);
-  } catch (e) {
-    res.status(400).json({ error: e.message });
-  }
-});
-
-// Ultra-fast full segment raw data for instant client-side computation
-app.get("/api/segment/:segmentId/full", (req, res) => {
-  try {
-    const { segmentId } = req.params;
-    const fullData = dataService.getSegmentFullData(segmentId);
-    res.json(fullData);
-  } catch (e) {
-    res.status(404).json({ error: e.message });
-  }
-});
-
-// Get single call audit details
-app.get("/api/call/:segmentId/:callId", (req, res) => {
-  try {
-    const { segmentId, callId } = req.params;
-    const details = dataService.getCallDetails(segmentId, callId);
-    res.json(details);
-  } catch (e) {
-    res.status(404).json({ error: e.message });
-  }
-});
-
-// Toggle transcript error for call or parameter
-app.post("/api/transcript-error/toggle", (req, res) => {
-  try {
-    const { segmentId, callId, paramName, isError } = req.body;
-    if (!segmentId || !callId) {
-      return res.status(400).json({ error: "segmentId and callId required" });
-    }
-    const result = dataService.toggleTranscriptError(segmentId, callId, paramName, isError);
-    res.json(result);
-  } catch (e) {
-    res.status(400).json({ error: e.message });
-  }
-});
-
-// Inspect Google Sheet URL and get available tabs
-app.post("/api/sheets-from-url", async (req, res) => {
-  try {
-    const { url } = req.body;
-    if (!url) return res.status(400).json({ error: "Google Sheet URL required" });
-    const result = await dataService.getSheetsFromUrl(url);
-    res.json(result);
-  } catch (e) {
-    res.status(400).json({ error: e.message });
-  }
-});
-
-// Add new segment
-app.post("/api/segments/add", (req, res) => {
-  try {
-    const { id, name, sheetName, filePath, sheetUrl, category, gender } = req.body;
-    const result = dataService.addCustomSegment({ id, name, sheetName, filePath, sheetUrl, category, gender });
-    res.json(result);
-  } catch (e) {
-    res.status(400).json({ error: e.message });
-  }
-});
-
-// Upload new Excel file
-app.post("/api/upload-excel", upload.single("file"), (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: "No file uploaded" });
-    }
-    const filePath = req.file.path;
-    const sheets = dataService.getAvailableSheets(filePath);
-    res.json({
-      success: true,
-      filename: req.file.originalname,
-      filePath,
-      sheets
-    });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// --- Accuracy Pipeline (Weekly & Monthly Analysis) Routes ---
-const PipelineService = require("./pipelineService");
-const pipelineService = new PipelineService(dataService);
-
-app.get("/api/pipeline/config", (req, res) => {
-  res.json({
-    config: pipelineService.config
-  });
-});
-
-app.post("/api/pipeline/config", (req, res) => {
-  try {
-    const result = pipelineService.saveConfig(req.body);
-    res.json(result);
-  } catch (e) {
-    res.status(400).json({ error: e.message });
-  }
-});
-
-app.post("/api/pipeline/config/reset", (req, res) => {
-  try {
-    const result = pipelineService.resetConfig();
-    res.json(result);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.get("/api/pipeline/data", (req, res) => {
-  try {
-    const { segment = "pc-male" } = req.query;
-    const result = pipelineService.runPipeline(segment);
-    res.json(result);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-// Serve public static files
-const publicDir = path.join(__dirname, "../public");
-if (!fs.existsSync(publicDir)) {
-  fs.mkdirSync(publicDir, { recursive: true });
-}
-app.use(express.static(publicDir));
+app.disable("x-powered-by");
+app.use(express.json({ limit: "100kb" }));
 app.use((req, res, next) => {
-  if (req.method === "GET" && !req.path.startsWith("/api")) {
-    return res.sendFile(path.join(publicDir, "index.html"));
-  }
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "same-origin");
   next();
 });
 
-if (require.main === module) {
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`CRM Audit API server running on http://0.0.0.0:${PORT}`);
-  });
+// ---------------------------------------------------------------------------
+// Admin token: every request that changes data needs header x-admin-token.
+// If ADMIN_TOKEN is not set, all write actions are disabled (read-only dashboard).
+// ---------------------------------------------------------------------------
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+function requireAdmin(req, res, next) {
+  if (!ADMIN_TOKEN) return res.status(403).json({ error: "Write actions are disabled on this server (ADMIN_TOKEN is not set)." });
+  if (!safeEqual(req.get("x-admin-token") || "", ADMIN_TOKEN)) return res.status(401).json({ error: "Admin token required" });
+  next();
 }
 
-// Background Auto-sync timer every 5 minutes across all live Google Sheets
-setInterval(async () => {
+// Wraps handlers so thrown errors become JSON responses instead of crashes
+const wrap = fn => async (req, res) => {
   try {
-    console.log(`[Auto-Sync] Auto-fetching latest live Google Sheet data across all sheets...`);
-    await dataService.syncAllLiveSheets();
-    console.log(`[Auto-Sync] All live Google Sheets check finished at ${new Date().toISOString()}`);
+    res.json(await fn(req, res));
   } catch (e) {
-    console.error(`[Auto-Sync] Error syncing live sheets:`, e.message);
+    const status = e.status || (e.code === "LIMIT_FILE_SIZE" ? 413 : 400);
+    if (status >= 500) console.error(e);
+    res.status(status).json({ error: e.message });
   }
-}, 5 * 60 * 1000); // Check every 5 minutes
+};
+
+// ---------------------------------------------------------------------------
+// Uploads: random server-side file name, Excel or CSV only, 25 MB cap
+// ---------------------------------------------------------------------------
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, store.UPLOADS_DIR),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || "").toLowerCase();
+      cb(null, `upload_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${ext}`);
+    }
+  }),
+  limits: { fileSize: 25 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const ok = [".xlsx", ".xls", ".csv"].includes(path.extname(file.originalname || "").toLowerCase());
+    cb(ok ? null : Object.assign(new Error("Only .xlsx, .xls or .csv files are allowed"), { status: 400 }), ok);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Read endpoints
+// ---------------------------------------------------------------------------
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok", time: new Date().toISOString(), segments: dataService.segments.size, persistentStorage: store.PERSISTENT, writesEnabled: Boolean(ADMIN_TOKEN) });
+});
+app.get("/api/live-sheet/status", wrap(() => dataService.getSyncStatus()));
+app.get("/api/segments", wrap(() => dataService.getSegmentsList()));
+app.get("/api/segment/:segmentId/full", wrap(req => dataService.getSegmentFullData(req.params.segmentId)));
+app.get("/api/call/:segmentId/:callId", wrap(req => dataService.getCallDetails(req.params.segmentId, req.params.callId)));
+app.get("/api/sheets", wrap(req => dataService.getAvailableSheets(String(req.query.file || ""))));
+
+const pipelineService = new PipelineService(dataService);
+app.get("/api/pipeline/config", wrap(() => ({ config: pipelineService.config })));
+app.get("/api/pipeline/data", wrap(req => {
+  const months = req.query.months ? { months_window: Math.min(12, Math.max(1, parseInt(req.query.months, 10) || 3)) } : {};
+  return pipelineService.runPipeline(String(req.query.segment || "pc-male"), { config: months });
+}));
+
+// ---------------------------------------------------------------------------
+// Write endpoints (admin token)
+// ---------------------------------------------------------------------------
+app.post("/api/auth/check", requireAdmin, (req, res) => res.json({ ok: true }));
+app.post("/api/live-sheet/sync", requireAdmin, wrap(() => dataService.syncAllLiveSheets()));
+app.post("/api/transcript-error/toggle", requireAdmin, wrap(req => {
+  const { segmentId, callId, paramName = null, isError = null } = req.body || {};
+  if (!segmentId || !callId) throw new Error("segmentId and callId are required");
+  return dataService.toggleTranscriptError(String(segmentId), String(callId), paramName ? String(paramName) : null, isError);
+}));
+app.post("/api/sheets-from-url", requireAdmin, wrap(req => dataService.getSheetsFromUrl((req.body || {}).url)));
+app.post("/api/segments/add", requireAdmin, wrap(req => dataService.addCustomSegment(req.body || {})));
+app.post("/api/upload-excel", requireAdmin, (req, res) => {
+  upload.single("file")(req, res, err => {
+    if (err) return res.status(err.status || (err.code === "LIMIT_FILE_SIZE" ? 413 : 400)).json({ error: err.message });
+    if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+    try {
+      res.json({ success: true, filename: req.file.originalname, fileName: req.file.filename, sheets: dataService.getAvailableSheets(req.file.filename) });
+    } catch (e) {
+      res.status(400).json({ error: `Could not read the workbook: ${e.message}` });
+    }
+  });
+});
+app.post("/api/pipeline/config", requireAdmin, wrap(req => pipelineService.saveConfig(req.body)));
+app.post("/api/pipeline/config/reset", requireAdmin, wrap(() => pipelineService.resetConfig()));
+
+app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
+
+// ---------------------------------------------------------------------------
+// Static client
+// ---------------------------------------------------------------------------
+const publicDir = path.join(__dirname, "..", "public");
+app.use(express.static(publicDir, { maxAge: "5m" }));
+app.use((req, res) => res.sendFile(path.join(publicDir, "index.html")));
+
+// ---------------------------------------------------------------------------
+// Background sync. On Render's free plan the server sleeps when idle and this timer
+// stops; .github/workflows/sync.yml calls /api/live-sheet/sync on a schedule to wake it.
+// ---------------------------------------------------------------------------
+function startAutoSync() {
+  if (!AUTO_SYNC_MINUTES) return;
+  const run = async () => {
+    try {
+      const r = await dataService.syncAllLiveSheets();
+      if (r.reason === "sync_in_progress") return;
+      const failed = (r.syncedSheets || []).filter(s => s.status !== "ok");
+      console.log(`[Auto-Sync] ${r.syncedSheets.length - failed.length}/${r.syncedSheets.length} sheets ok, ${r.changedFiles.length} changed${failed.length ? `; failed: ${failed.map(f => `${f.name} (${f.error})`).join(", ")}` : ""}`);
+    } catch (e) {
+      console.error("[Auto-Sync] Unexpected error:", e.message);
+    }
+  };
+  setTimeout(run, 20 * 1000).unref(); // first sync shortly after boot (Render wakes from sleep stale)
+  setInterval(run, AUTO_SYNC_MINUTES * 60 * 1000).unref();
+}
+
+process.on("unhandledRejection", e => console.error("[Process] Unhandled rejection:", e && e.message ? e.message : e));
+
+if (require.main === module) {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Auto QA dashboard on http://0.0.0.0:${PORT} (writes ${ADMIN_TOKEN ? "enabled" : "disabled"}, storage ${store.PERSISTENT ? "persistent" : "temporary"})`);
+    startAutoSync();
+  });
+}
 
 module.exports = app;

@@ -1,2 +1,0 @@
-start /wait msedge --headless --disable-gpu --virtual-time-budget=6000 --window-size=1440,900 --screenshot="C:\Users\Admin\.gemini\antigravity\brain\b54d66fe-254a-44f8-ba8f-1d45d7d5996b\auditor_hub_recall_spec.png" "http://localhost:5000/?segment=o3-male&month=2026-11#auditors"
-start /wait msedge --headless --disable-gpu --virtual-time-budget=6000 --window-size=1440,900 --screenshot="C:\Users\Admin\.gemini\antigravity\brain\b54d66fe-254a-44f8-ba8f-1d45d7d5996b\dashboard_auditor_table.png" "http://localhost:5000/?segment=o3-male&month=2026-11#dashboard"

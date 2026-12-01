@@ -1,883 +1,372 @@
-const fs = require("fs");
-const path = require("path");
-const XLSX = require("xlsx");
-
-const CONFIG_FILE = path.join(__dirname, "pipeline_config.json");
+// Accuracy pipeline: builds the 6 output tables (run_meta, agg_week, agg_month,
+// param_status, failures, repetitive_all_weeks) from the already-parsed segment in
+// memory, so it uses exactly the same rows and verdicts as the dashboard.
+const { weekOfMonth, outcome, gte, lt, round4 } = require("./rules");
+const store = require("./store");
 
 const DEFAULT_CONFIG = {
-  recall_threshold: 0.90,              // 90%
-  specificity_threshold: 0.80,         // 80%
-  tolerance_pp: 0.02,                  // 2pp -> flag line = 88% recall, 78% specificity
-  week_floor_pass_side: 10,            // judged week on recall if pass_side >= 10
-  week_floor_fail_side: 5,             // judged week on specificity if fail_side >= 5
-  base_floor_pass_side: 30,            // Low sample if pass_side across all months < 30
-  base_floor_fail_side: 15,            // Low sample if fail_side across all months < 15
-  repetitive_min_red_weeks: 2,         // Flagged in >= 2 judged weeks
-  repetitive_min_red_months: 2,        // or >= 2 judged months
-  all_weeks_min_judged: 3,             // Needs >= 3 judged weeks in the month
-  worsening_drop_pp: 0.03,             // Latest month >= 3pp below month before
-  over_corrected_recall_gain_pp: 0.05, // Recall up >= 5pp
-  over_corrected_specificity_drop_pp: 0.20, // Specificity down >= 20pp
+  recall_threshold: 0.90,
+  specificity_threshold: 0.80,
+  tolerance_pp: 0.02,                  // flag lines: recall < 88%, specificity < 78%
+  week_floor_pass_side: 10,
+  week_floor_fail_side: 5,
+  base_floor_pass_side: 30,
+  base_floor_fail_side: 15,
+  repetitive_min_red_weeks: 2,
+  repetitive_min_red_months: 2,
+  all_weeks_min_judged: 3,
+  worsening_drop_pp: 0.03,
+  over_corrected_recall_gain_pp: 0.05,
+  over_corrected_specificity_drop_pp: 0.20,
   auditor_flag_min_errors: 15,
   auditor_flag_share: 0.40,
   auditor_flag_ratio: 2.0,
-  burst_top2_share: 0.60
+  burst_top2_share: 0.60,
+  months_window: 3                     // rolling window of the latest N months with data
 };
 
-const DEFAULT_MONTHS = [
-  { num: 9, label: "Sep" },
-  { num: 10, label: "Oct" },
-  { num: 11, label: "Nov" }
-];
+const NUMERIC_LIMITS = {
+  recall_threshold: [0, 1], specificity_threshold: [0, 1], tolerance_pp: [0, 0.5],
+  week_floor_pass_side: [1, 1000], week_floor_fail_side: [1, 1000], base_floor_pass_side: [1, 10000], base_floor_fail_side: [1, 10000],
+  repetitive_min_red_weeks: [1, 52], repetitive_min_red_months: [1, 12], all_weeks_min_judged: [1, 5],
+  worsening_drop_pp: [0, 1], over_corrected_recall_gain_pp: [0, 1], over_corrected_specificity_drop_pp: [0, 1],
+  auditor_flag_min_errors: [1, 10000], auditor_flag_share: [0, 1], auditor_flag_ratio: [0, 100], burst_top2_share: [0, 1],
+  months_window: [1, 12]
+};
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const STATUS_PRIORITY = { "Over-corrected": 0, Chronic: 1, Regressing: 2, Intermittent: 3, Improving: 4, Stable: 5, "Low sample": 6 };
+const FAILURE_ORDER = { "Ongoing, worsening": 1, Ongoing: 2, "Resolved in latest month": 3, "Low sample": 4 };
+
+const ACTIONS = {
+  Chronic: "Pull 40 disputed calls, re-classify error patterns, rewrite prompt instructions, and retest on at least 40 calls.",
+  Regressing: "Investigate recent prompt or auditor drift; review the last 2 weeks of disputed calls.",
+  Intermittent: "Monitor variance across auditor shifts; check for edge-case ambiguity in the prompt.",
+  Improving: "Prompt improvements verified; keep monitoring for 2 more weeks to confirm stability.",
+  Stable: "Within thresholds; keep the current prompt.",
+  "Over-corrected": "Prompt was relaxed to lift recall at the cost of specificity; tighten the fail conditions.",
+  "Low sample": "Not enough audited calls to judge; add more audited calls."
+};
+
+function metricStatus(judged, sideCalls, baseFloor) {
+  if (sideCalls < baseFloor || judged.length === 0) return "Low sample";
+  if (judged.length >= 2 && judged.every(m => m.flag)) return "Chronic";
+  if (judged.length === 1) return judged[0].flag ? "Intermittent" : "Stable";
+  const first = judged[0].flag;
+  const last = judged[judged.length - 1].flag;
+  if (first && judged.slice(1).every(m => !m.flag)) return "Improving";
+  if (!first && last) return "Regressing";
+  if (judged.some(m => m.flag)) return "Intermittent";
+  return "Stable";
+}
+
+function rate(n, d) {
+  return d > 0 ? round4(n / d) : null;
+}
 
 class PipelineService {
   constructor(dataService) {
     this.dataService = dataService;
-    this.config = this.loadConfig();
+    this.config = { ...DEFAULT_CONFIG, ...store.readJson("pipeline_config.json", {}) };
+    this.cache = new Map();
   }
 
-  loadConfig() {
-    try {
-      if (fs.existsSync(CONFIG_FILE)) {
-        const raw = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf-8"));
-        return { ...DEFAULT_CONFIG, ...raw };
-      }
-    } catch (e) {
-      console.error("[Pipeline] Error loading config:", e.message);
+  saveConfig(input) {
+    const next = { ...this.config };
+    for (const [k, v] of Object.entries(input || {})) {
+      if (!(k in DEFAULT_CONFIG)) continue; // ignore unknown keys
+      const n = Number(v);
+      const [lo, hi] = NUMERIC_LIMITS[k];
+      if (!Number.isFinite(n) || n < lo || n > hi) throw new Error(`${k} must be a number between ${lo} and ${hi}`);
+      next[k] = n;
     }
-    return { ...DEFAULT_CONFIG };
-  }
-
-  saveConfig(newConfig) {
-    try {
-      this.config = { ...this.config, ...newConfig };
-      fs.writeFileSync(CONFIG_FILE, JSON.stringify(this.config, null, 2), "utf-8");
-      return { success: true, config: this.config };
-    } catch (e) {
-      console.error("[Pipeline] Error saving config:", e.message);
-      throw e;
-    }
+    this.config = next;
+    store.writeJson("pipeline_config.json", this.config);
+    this.cache.clear();
+    return { success: true, config: this.config };
   }
 
   resetConfig() {
     this.config = { ...DEFAULT_CONFIG };
-    try {
-      if (fs.existsSync(CONFIG_FILE)) {
-        fs.unlinkSync(CONFIG_FILE);
-      }
-    } catch (e) {}
+    store.remove("pipeline_config.json");
+    this.cache.clear();
     return { success: true, config: this.config };
   }
 
-  // Verdict normalisation according to Section 3.1
-  normalizeVerdict(raw) {
-    if (raw === undefined || raw === null) return { clean: "", raw: "" };
-    const rawStr = String(raw).trim();
-    if (!rawStr) return { clean: "", raw: "" };
-
-    // Drop anything from first '(' onwards
-    let s = rawStr.toLowerCase();
-    if (s.includes("(")) {
-      s = s.split("(")[0].trim();
-    }
-    // Strip special punctuation
-    s = s.replace(/[^a-z0-9\/\s\-]/g, "").trim();
-
-    // Pass match: p followed by two or more of a, s, e; or lone p
-    if (/^p[ase]{2,}|^p$/i.test(s) || s === "pass" || s === "paas" || s === "psss" || s === "pss" || s === "paaa" || s === "passssss" || s === "p-ass") {
-      return { clean: "P", raw: rawStr };
-    }
-    // Fail match: f followed by 1 to 5 of a, i, s, l
-    if (/^f[aisl]{1,5}$/i.test(s) || s === "fail" || s === "fai" || s === "faill" || s === "fial" || s === "fall" || s === "fal" || s === "fsil" || s === "faiil") {
-      return { clean: "F", raw: rawStr };
-    }
-    // NA match: na, naa, n/a, n a, ma, n
-    if (/^(na|naa|n\/a|n\s+a|ma|n)$/i.test(s)) {
-      return { clean: "N", raw: rawStr };
-    }
-
-    return { clean: "", raw: rawStr };
+  runPipeline(segmentId = "pc-male", options = {}) {
+    const cfg = { ...this.config, ...(options.config || {}) };
+    const key = `${segmentId}|${this.dataService.dataVersion}|${JSON.stringify(cfg)}`;
+    if (this.cache.has(key)) return this.cache.get(key);
+    const result = this.compute(this.dataService.getSegment(segmentId), cfg);
+    if (this.cache.size > 50) this.cache.clear();
+    this.cache.set(key, result);
+    return result;
   }
 
-  // Date parsing according to Section 3.2
-  parseAuditDate(rawDate) {
-    if (!rawDate) return null;
-    if (rawDate instanceof Date) {
-      const adj = new Date(rawDate.getTime() + 12 * 3600 * 1000);
-      const yyyy = adj.getUTCFullYear();
-      const mm = adj.getUTCMonth() + 1;
-      const dd = adj.getUTCDate();
-      return {
-        iso: `${yyyy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`,
-        day: dd,
-        month: mm,
-        year: yyyy
-      };
-    }
+  compute(seg, cfg) {
+    const recallLine = cfg.recall_threshold - cfg.tolerance_pp;
+    const specLine = cfg.specificity_threshold - cfg.tolerance_pp;
 
-    // Serial date
-    if (typeof rawDate === "number" || (!isNaN(rawDate) && !isNaN(parseFloat(rawDate)))) {
-      const num = parseFloat(rawDate);
-      if (num > 30000 && num < 60000) {
-        const date = new Date((num - 25569) * 86400 * 1000 + 12 * 3600 * 1000);
-        const yyyy = date.getUTCFullYear();
-        const mm = date.getUTCMonth() + 1;
-        const dd = date.getUTCDate();
-        return {
-          iso: `${yyyy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`,
-          day: dd,
-          month: mm,
-          year: yyyy
-        };
+    // ---- Months in the window (year aware, chronological) ------------------
+    const allMonths = [...new Set(seg.calls.filter(c => c.date).map(c => c.date.slice(0, 7)))].sort();
+    const windowKeys = allMonths.slice(-Math.max(1, Math.round(cfg.months_window)));
+    const months = windowKeys.map(k => {
+      const [y, m] = k.split("-").map(Number);
+      return { key: k, num: m, year: y, label: `${MON[m - 1]} '${String(y).slice(-2)}` };
+    });
+    const monthByKey = new Map(months.map(m => [m.key, m]));
+
+    // ---- Fact table ---------------------------------------------------------
+    const facts = [];
+    const rowsPerMonth = {};
+    let verdictCells = 0;
+    for (const c of seg.calls) {
+      if (!c.date) continue;
+      const mk = c.date.slice(0, 7);
+      const label = monthByKey.has(mk) ? monthByKey.get(mk).label : mk;
+      rowsPerMonth[label] = (rowsPerMonth[label] || 0) + 1;
+      if (!monthByKey.has(mk)) continue;
+      const day = Number(c.date.slice(8, 10));
+      const week = weekOfMonth(day);
+      for (const [param, v] of Object.entries(c.params)) {
+        verdictCells++;
+        facts.push({ date: c.date, month: mk, week, call_id: c.id, auditor: c.auditor, param, auto: v.auto, manual: v.manual, outcome: outcome(v.auto, v.manual) });
       }
     }
 
-    let str = String(rawDate).trim().replace(/^[^0-9a-zA-Z]+/, "");
-    str = str.replace(/^[a-zA-Z\s]+(?=\d{1,2}[\/\-\.])/, ""); // strip stray leading 'v'
-
-    // dd/mm/yyyy or dd-mm-yyyy
-    const dmy = str.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})$/);
-    if (dmy) {
-      let y = parseInt(dmy[3], 10);
-      if (y < 100) y += 2000;
-      const m = parseInt(dmy[2], 10);
-      const d = parseInt(dmy[1], 10);
-      return {
-        iso: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
-        day: d,
-        month: m,
-        year: y
-      };
-    }
-
-    // Text dates like 27th aug, 3RD SEPT, 26 sept
-    const textMatch = str.toLowerCase().match(/^(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)(?:\s+(\d{4}))?$/);
-    if (textMatch) {
-      const d = parseInt(textMatch[1], 10);
-      const mStr = textMatch[2].substring(0, 3);
-      const months = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-      const m = months[mStr] || 9;
-      const y = textMatch[3] ? parseInt(textMatch[3], 10) : 2026;
-      return {
-        iso: `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
-        day: d,
-        month: m,
-        year: y
-      };
-    }
-
-    return null;
-  }
-
-  // Week of month: 1..7=W1, 8..14=W2, 15..21=W3, 22..end=W4
-  getWeekOfMonth(day) {
-    if (day <= 7) return "Week 1";
-    if (day <= 14) return "Week 2";
-    if (day <= 21) return "Week 3";
-    return "Week 4";
-  }
-
-  // Run pipeline for a segment or all segments
-  runPipeline(segmentId = "pc-male", overrideConfig = null, configuredMonths = DEFAULT_MONTHS) {
-    const config = overrideConfig ? { ...this.config, ...overrideConfig } : this.config;
-    const seg = this.dataService.segments.get(segmentId);
-    if (!seg) {
-      throw new Error(`Segment "${segmentId}" not found`);
-    }
-
-    // Resolve underlying worksheet with cross-platform path resolution
-    const sheetName = seg.sheetName;
-    const fileName = seg.filePath ? seg.filePath.split(/[/\\]/).pop() : "crm_audit_o1_to_o4.xlsx";
-    const filePath = path.join(__dirname, "..", "downloads", fileName);
-
-    let wb = null;
-    if (filePath && fs.existsSync(filePath)) {
-      wb = XLSX.readFile(filePath, {
-        sheets: [sheetName],
-        cellFormula: false,
-        cellHTML: false,
-        cellStyles: false,
-        sheetStubs: false,
-        bookDeps: false,
-        bookFiles: false,
-        bookVBA: false
-      });
-    }
-    const ws = wb ? wb.Sheets[sheetName] : null;
-
-    if (!ws) {
-      throw new Error(`Worksheet "${sheetName}" not found in ${filePath}`);
-    }
-
-    const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
-    if (raw.length < 3) {
-      throw new Error(`Sheet "${sheetName}" has insufficient rows`);
-    }
-
-    const r0 = raw[0] || [];
-    const r1 = raw[1] || [];
-
-    // Identify header columns
-    let dateCol = -1, callIdCol = -1, qaCol = -1;
-    for (let c = 0; c < Math.min(15, r0.length); c++) {
-      const h0 = String(r0[c] || "").trim().toLowerCase();
-      if (callIdCol === -1 && (h0 === "call id" || h0.includes("call") && h0.includes("id"))) callIdCol = c;
-      if (dateCol === -1 && (h0 === "date" || /\bdate\b/i.test(h0))) dateCol = c;
-      if (qaCol === -1 && (h0.includes("qa") || h0.includes("auditor"))) qaCol = c;
-    }
-    for (let c = 0; c < Math.min(15, r1.length); c++) {
-      const h1 = String(r1[c] || "").trim().toLowerCase();
-      if (dateCol === -1 && (h1 === "date" || /\bdate\b/i.test(h1))) dateCol = c;
-      if (callIdCol === -1 && (h1 === "call id" || h1.includes("call") && h1.includes("id"))) callIdCol = c;
-      if (qaCol === -1 && (h1.includes("qa") || h1.includes("auditor"))) qaCol = c;
-    }
-
-    // Fallbacks
-    if (dateCol === -1) dateCol = 0;
-    if (callIdCol === -1) callIdCol = 2;
-    if (qaCol === -1) qaCol = 1;
-
-    // Detect parameters
-    const parameters = [];
-    const missingManualParams = [];
-    for (let c = 0; c < r0.length; c++) {
-      const cell0 = String(r0[c] || "").trim();
-      if (!cell0) continue;
-      const lower0 = cell0.toLowerCase();
-      if (["sr. no", "sr . no", "sl no", "slno", "s no.", "date", "call id", "qa name", "aht", "status", "parameters"].includes(lower0)) continue;
-      if (lower0.includes("reasoning") || lower0.includes("outcome is invalid")) continue;
-
-      let autoCol = -1, manualCol = -1;
-      for (let sc = c; sc <= c + 3 && sc < r1.length; sc++) {
-        const h1 = String(r1[sc] || "").toLowerCase();
-        if (autoCol === -1 && h1.includes("auto") && h1.includes("qa")) autoCol = sc;
-        if (manualCol === -1 && h1.includes("manual") && h1.includes("qa")) manualCol = sc;
-      }
-
-      if (autoCol !== -1 && manualCol !== -1) {
-        parameters.push({ name: cell0, autoCol, manualCol });
-      } else {
-        missingManualParams.push(cell0);
-      }
-    }
-
-    // Month map
-    const monthMap = new Map();
-    configuredMonths.forEach(m => monthMap.set(m.num, m.label));
-
-    // Data cleaning (Step 1)
-    const factVerdicts = [];
-    const cleaningReport = {
-      parametersCount: parameters.length,
-      parametersWithoutManual: missingManualParams,
-      rowsKept: 0,
-      rowsDroppedNoDate: 0,
-      droppedSamples: [],
-      unmappedValues: {},
-      duplicateCallIds: 0,
-      rowsPerMonth: {},
-      verdictCellsWritten: 0
+    // ---- Buckets ------------------------------------------------------------
+    const weekB = new Map();
+    const monthB = new Map();
+    // per param and metric: errors and side-call audits by auditor; errors by week
+    const blank = () => ({ recall: new Map(), specificity: new Map() });
+    const audErr = new Map(), audSide = new Map(), weekErr = new Map();
+    const bump = (map, param, metric, k) => {
+      if (!map.has(param)) map.set(param, blank());
+      const m = map.get(param)[metric];
+      m.set(k, (m.get(k) || 0) + 1);
     };
 
-    const callIdSeen = new Set();
-    const distinctCalls = new Set();
-
-    for (let r = 2; r < raw.length; r++) {
-      const row = raw[r];
-      if (!row || row.length === 0) continue;
-
-      const rawCallId = String(row[callIdCol] || "").trim();
-      const rawDate = row[dateCol];
-      const auditor = String(row[qaCol] || "Unassigned").trim();
-
-      // Check if row has any P, F, N verdict
-      let rowHasVerdict = false;
-      for (const p of parameters) {
-        const aVal = String(row[p.autoCol] || "").trim();
-        const mVal = String(row[p.manualCol] || "").trim();
-        if (aVal || mVal) {
-          rowHasVerdict = true;
-          break;
-        }
-      }
-
-      if (!rowHasVerdict && !rawCallId) continue; // Skip empty template rows
-
-      const dateObj = this.parseAuditDate(rawDate);
-      if (!dateObj) {
-        if (rowHasVerdict) {
-          cleaningReport.rowsDroppedNoDate++;
-          if (cleaningReport.droppedSamples.length < 5) {
-            cleaningReport.droppedSamples.push({ row: r + 1, rawDate: String(rawDate), callId: rawCallId });
-          }
-        }
-        continue;
-      }
-
-      // Check duplicate call ID
-      if (rawCallId) {
-        if (callIdSeen.has(rawCallId)) {
-          cleaningReport.duplicateCallIds++;
-        } else {
-          callIdSeen.add(rawCallId);
-        }
-        distinctCalls.add(`${dateObj.iso}_${rawCallId}`);
-      }
-
-      cleaningReport.rowsKept++;
-      const mLabel = monthMap.get(dateObj.month) || `M${dateObj.month}`;
-      cleaningReport.rowsPerMonth[mLabel] = (cleaningReport.rowsPerMonth[mLabel] || 0) + 1;
-      const weekOfMonth = this.getWeekOfMonth(dateObj.day);
-
-      // Verdict cells
-      for (const p of parameters) {
-        const rawAuto = row[p.autoCol];
-        const rawManual = row[p.manualCol];
-
-        const normA = this.normalizeVerdict(rawAuto);
-        const normM = this.normalizeVerdict(rawManual);
-
-        // Record unmapped
-        if (!normA.clean && normA.raw) {
-          cleaningReport.unmappedValues[normA.raw] = (cleaningReport.unmappedValues[normA.raw] || 0) + 1;
-        }
-        if (!normM.clean && normM.raw) {
-          cleaningReport.unmappedValues[normM.raw] = (cleaningReport.unmappedValues[normM.raw] || 0) + 1;
-        }
-
-        // Cell pair where both are blank is not written
-        if (!normA.clean && !normM.clean) continue;
-
-        let outcome = "blank";
-        if (normA.clean === "P" && normM.clean === "P") outcome = "true_pass";
-        else if (normA.clean === "F" && normM.clean === "F") outcome = "true_fail";
-        else if (normA.clean === "P" && normM.clean === "F") outcome = "false_pass";
-        else if (normA.clean === "F" && normM.clean === "P") outcome = "false_fail";
-        else if (normA.clean === "N" || normM.clean === "N") {
-          outcome = (normA.clean === normM.clean) ? "na_agree" : "na_mismatch";
-        }
-
-        factVerdicts.push({
-          segment: seg.name,
-          date: dateObj.iso,
-          month_label: mLabel,
-          month_num: dateObj.month,
-          week_of_month: weekOfMonth,
-          call_id: rawCallId,
-          auditor,
-          param: p.name,
-          auto: normA.clean,
-          manual: normM.clean,
-          outcome
-        });
-
-        cleaningReport.verdictCellsWritten++;
+    for (const f of facts) {
+      const wk = `${f.param}|${f.month}|${f.week}`;
+      const mk = `${f.param}|${f.month}`;
+      if (!weekB.has(wk)) weekB.set(wk, { param: f.param, month: f.month, week: f.week, tp: 0, tf: 0, ff: 0, fp: 0 });
+      if (!monthB.has(mk)) monthB.set(mk, { param: f.param, month: f.month, tp: 0, tf: 0, ff: 0, fp: 0 });
+      const w = weekB.get(wk), m = monthB.get(mk);
+      switch (f.outcome) {
+        case "true_pass": w.tp++; m.tp++; bump(audSide, f.param, "recall", f.auditor); break;
+        case "false_fail": w.ff++; m.ff++; bump(audSide, f.param, "recall", f.auditor); bump(audErr, f.param, "recall", f.auditor); bump(weekErr, f.param, "recall", wk); break;
+        case "true_fail": w.tf++; m.tf++; bump(audSide, f.param, "specificity", f.auditor); break;
+        case "false_pass": w.fp++; m.fp++; bump(audSide, f.param, "specificity", f.auditor); bump(audErr, f.param, "specificity", f.auditor); bump(weekErr, f.param, "specificity", wk); break;
+        default: break;
       }
     }
 
-    // Step 2: Metric computation
-    // Buckets for week and month
-    const weekBuckets = new Map();  // key: param|month_label|week_of_month
-    const monthBuckets = new Map(); // key: param|month_label
-    const paramAuditorErrors = new Map(); // key: param -> auditor -> error count
-    const paramAuditorAudits = new Map(); // key: param -> auditor -> total audits
-    const paramWeekErrors = new Map();    // key: param -> weekKey -> error count
-
-    for (const v of factVerdicts) {
-      // Filter configured months only
-      if (!configuredMonths.some(m => m.label === v.month_label)) continue;
-
-      const weekKey = `${v.param}|${v.month_label}|${v.week_of_month}`;
-      const monthKey = `${v.param}|${v.month_label}`;
-
-      if (!weekBuckets.has(weekKey)) {
-        weekBuckets.set(weekKey, { param: v.param, month_label: v.month_label, month_num: v.month_num, week_of_month: v.week_of_month, tp: 0, tf: 0, ff: 0, fp: 0 });
-      }
-      if (!monthBuckets.has(monthKey)) {
-        monthBuckets.set(monthKey, { param: v.param, month_label: v.month_label, month_num: v.month_num, tp: 0, tf: 0, ff: 0, fp: 0 });
-      }
-
-      const wb = weekBuckets.get(weekKey);
-      const mb = monthBuckets.get(monthKey);
-
-      const isError = (v.outcome === "false_fail" || v.outcome === "false_pass");
-      if (isError) {
-        if (!paramAuditorErrors.has(v.param)) paramAuditorErrors.set(v.param, new Map());
-        const aMap = paramAuditorErrors.get(v.param);
-        aMap.set(v.auditor, (aMap.get(v.auditor) || 0) + 1);
-
-        if (!paramWeekErrors.has(v.param)) paramWeekErrors.set(v.param, new Map());
-        const wMap = paramWeekErrors.get(v.param);
-        wMap.set(weekKey, (wMap.get(weekKey) || 0) + 1);
-      }
-
-      if (!paramAuditorAudits.has(v.param)) paramAuditorAudits.set(v.param, new Map());
-      const audMap = paramAuditorAudits.get(v.param);
-      audMap.set(v.auditor, (audMap.get(v.auditor) || 0) + 1);
-
-      if (v.outcome === "true_pass") { wb.tp++; mb.tp++; }
-      else if (v.outcome === "true_fail") { wb.tf++; mb.tf++; }
-      else if (v.outcome === "false_fail") { wb.ff++; mb.ff++; }
-      else if (v.outcome === "false_pass") { wb.fp++; mb.fp++; }
-    }
-
-    // Flag lines
-    const recallFlagLine = config.recall_threshold - config.tolerance_pp;
-    const specFlagLine = config.specificity_threshold - config.tolerance_pp;
-
-    // Build agg_week table
-    const aggWeek = [];
-    for (const b of weekBuckets.values()) {
-      const passSide = b.tp + b.ff;
-      const failSide = b.tf + b.fp;
-
-      const recall = passSide > 0 ? b.tp / passSide : null;
-      const specificity = failSide > 0 ? b.tf / failSide : null;
-
-      const recallJudged = passSide >= config.week_floor_pass_side ? 1 : 0;
-      const specJudged = failSide >= config.week_floor_fail_side ? 1 : 0;
-
-      const recallFlag = (recallJudged === 1 && recall !== null && recall < recallFlagLine) ? 1 : 0;
-      const specFlag = (specJudged === 1 && specificity !== null && specificity < specFlagLine) ? 1 : 0;
-
-      aggWeek.push({
-        segment: seg.name,
-        param: b.param,
-        month_label: b.month_label,
-        month_num: b.month_num,
-        week_of_month: b.week_of_month,
-        true_pass: b.tp,
-        false_fail: b.ff,
-        true_fail: b.tf,
-        false_pass: b.fp,
-        recall: recall !== null ? +recall.toFixed(4) : null,
-        specificity: specificity !== null ? +specificity.toFixed(4) : null,
-        recall_judged: recallJudged,
-        specificity_judged: specJudged,
-        recall_flag: recallFlag,
-        specificity_flag: specFlag
-      });
-    }
-
-    // Build agg_month table
-    const aggMonth = [];
-    for (const b of monthBuckets.values()) {
-      const passSide = b.tp + b.ff;
-      const failSide = b.tf + b.fp;
-
-      const recall = passSide > 0 ? b.tp / passSide : null;
-      const specificity = failSide > 0 ? b.tf / failSide : null;
-
-      const recallJudged = passSide >= config.week_floor_pass_side ? 1 : 0;
-      const specJudged = failSide >= config.week_floor_fail_side ? 1 : 0;
-
-      const recallFlag = (recallJudged === 1 && recall !== null && recall < recallFlagLine) ? 1 : 0;
-      const specFlag = (specJudged === 1 && specificity !== null && specificity < specFlagLine) ? 1 : 0;
-
-      aggMonth.push({
-        segment: seg.name,
-        param: b.param,
-        month_label: b.month_label,
-        month_num: b.month_num,
-        week_of_month: "Month",
-        true_pass: b.tp,
-        false_fail: b.ff,
-        true_fail: b.tf,
-        false_pass: b.fp,
-        recall: recall !== null ? +recall.toFixed(4) : null,
-        specificity: specificity !== null ? +specificity.toFixed(4) : null,
-        recall_judged: recallJudged,
-        specificity_judged: specJudged,
-        recall_flag: recallFlag,
-        specificity_flag: specFlag
-      });
-    }
-
-    // Helper: compute status per metric according to Section 4.5
-    function computeMetricStatus(judgedMonths, totalSideCalls, baseFloor) {
-      if (totalSideCalls < baseFloor || judgedMonths.length === 0) {
-        return "Low sample";
-      }
-      const allFlagged = judgedMonths.every(m => m.flag === 1);
-      if (judgedMonths.length >= 2 && allFlagged) {
-        return "Chronic";
-      }
-      if (judgedMonths.length === 1) {
-        return judgedMonths[0].flag === 1 ? "Intermittent" : "Stable";
-      }
-      const firstFlagged = judgedMonths[0].flag === 1;
-      const lastFlagged = judgedMonths[judgedMonths.length - 1].flag === 1;
-      const laterClean = judgedMonths.slice(1).every(m => m.flag === 0);
-
-      if (firstFlagged && laterClean) {
-        return "Improving";
-      }
-      if (!firstFlagged && lastFlagged) {
-        return "Regressing";
-      }
-      const anyFlagged = judgedMonths.some(m => m.flag === 1);
-      if (anyFlagged) {
-        return "Intermittent";
-      }
-      return "Stable";
-    }
-
-    // Helper: Recommended actions according to Section 4.6
-    function getRecommendedAction(overallStatus, recallStatus, specStatus) {
-      let base = "";
-      switch (overallStatus) {
-        case "Chronic":
-          base = "Pull 40 disputed calls, re-classify error patterns, rewrite prompt instructions, and retest on ≥40 calls.";
-          break;
-        case "Regressing":
-          base = "Investigate recent prompt or auditor drift; review last 2 weeks of disputed calls.";
-          break;
-        case "Intermittent":
-          base = "Monitor variance across auditor shifts; check for edge-case ambiguity in prompt.";
-          break;
-        case "Improving":
-          base = "Prompt improvements verified; continue monitoring for 2 more weeks to confirm stability.";
-          break;
-        case "Stable":
-          base = "System performing within acceptable thresholds; maintain current prompt.";
-          break;
-        case "Over-corrected":
-          base = "Prompt over-relaxed to boost recall at expense of specificity; tighten fail boundaries.";
-          break;
-        case "Low sample":
-        default:
-          base = "Insufficient sample size to evaluate; add more audited calls.";
-          break;
-      }
-
-      if (recallStatus === "Low sample" && specStatus !== "Low sample") {
-        base += " (Note: Recall Low sample)";
-      } else if (specStatus === "Low sample" && recallStatus !== "Low sample") {
-        base += " (Note: Specificity Low sample)";
-      }
-      return base;
-    }
-
-    // Status priority
-    const statusPriority = {
-      "Chronic": 1,
-      "Regressing": 2,
-      "Intermittent": 3,
-      "Improving": 4,
-      "Stable": 5,
-      "Low sample": 6
+    const toRow = (b, isMonth) => {
+      const mo = monthByKey.get(b.month);
+      const pass = b.tp + b.ff, fail = b.tf + b.fp;
+      const recall = rate(b.tp, pass), spec = rate(b.tf, fail);
+      // Month rows are judged on the same floors as weeks (10 pass side, 5 fail side)
+      const rj = pass >= cfg.week_floor_pass_side ? 1 : 0;
+      const sj = fail >= cfg.week_floor_fail_side ? 1 : 0;
+      return {
+        segment: seg.name, param: b.param, month_key: b.month, month_label: mo.label, month_num: mo.num, year: mo.year,
+        week_of_month: isMonth ? "Month" : b.week,
+        true_pass: b.tp, false_fail: b.ff, true_fail: b.tf, false_pass: b.fp,
+        recall, specificity: spec,
+        recall_judged: rj, specificity_judged: sj,
+        recall_flag: rj && recall !== null && lt(recall, recallLine) ? 1 : 0,
+        specificity_flag: sj && spec !== null && lt(spec, specLine) ? 1 : 0
+      };
     };
+    const sortRows = (a, b) => a.param.localeCompare(b.param) || a.month_key.localeCompare(b.month_key) || String(a.week_of_month).localeCompare(String(b.week_of_month));
+    const aggWeek = [...weekB.values()].map(b => toRow(b, false)).sort(sortRows);
+    const aggMonth = [...monthB.values()].map(b => toRow(b, true)).sort(sortRows);
 
-    // Build param_status table (Step 2 & Section 5.1)
-    const paramStatus = [];
-    const failures = [];
-    const repetitiveAllWeeks = [];
+    // ---- Per parameter ------------------------------------------------------
+    const paramStatus = [], failures = [], allWeeks = [];
+    for (const p of seg.parameters) {
+      const mRows = aggMonth.filter(r => r.param === p.name);
+      const wRows = aggWeek.filter(r => r.param === p.name);
+      const sum = k => mRows.reduce((s, r) => s + r[k], 0);
+      const TP = sum("true_pass"), TF = sum("true_fail"), FF = sum("false_fail"), FP = sum("false_pass");
+      const passSide = TP + FF, failSide = TF + FP;
 
-    for (const p of parameters) {
-      // Month rows sorted chronologically
-      const mRows = aggMonth
-        .filter(m => m.param === p.name)
-        .sort((a, b) => a.month_num - b.month_num);
+      const rJ = mRows.filter(r => r.recall_judged).map(r => ({ month: r.month_label, rate: r.recall, flag: r.recall_flag }));
+      const sJ = mRows.filter(r => r.specificity_judged).map(r => ({ month: r.month_label, rate: r.specificity, flag: r.specificity_flag }));
+      const recallStatus = metricStatus(rJ, passSide, cfg.base_floor_pass_side);
+      const specStatus = metricStatus(sJ, failSide, cfg.base_floor_fail_side);
 
-      // Week rows
-      const wRows = aggWeek.filter(w => w.param === p.name);
-
-      let totalTP = 0, totalTF = 0, totalFF = 0, totalFP = 0;
-      mRows.forEach(m => {
-        totalTP += m.true_pass;
-        totalTF += m.true_fail;
-        totalFF += m.false_fail;
-        totalFP += m.false_pass;
-      });
-
-      const passSideCalls = totalTP + totalFF;
-      const failSideCalls = totalTF + totalFP;
-
-      // Judged months for recall & specificity
-      const recallJudgedMonths = mRows
-        .filter(m => m.recall_judged === 1)
-        .map(m => ({ month: m.month_label, rate: m.recall, flag: m.recall_flag, passSide: m.true_pass + m.false_fail }));
-
-      const specJudgedMonths = mRows
-        .filter(m => m.specificity_judged === 1)
-        .map(m => ({ month: m.month_label, rate: m.specificity, flag: m.specificity_flag, failSide: m.true_fail + m.false_pass }));
-
-      const recallStatus = computeMetricStatus(recallJudgedMonths, passSideCalls, config.base_floor_pass_side);
-      const specStatus = computeMetricStatus(specJudgedMonths, failSideCalls, config.base_floor_fail_side);
-
-      // Over-corrected check (Section 4.6):
-      // Specificity is not Low sample and from first month to latest month with >= 5 fail side calls,
-      // recall rose 5pp or more and specificity fell 20pp or more.
-      let isOverCorrected = false;
-      if (specStatus !== "Low sample" && specJudgedMonths.length >= 2) {
-        const firstM = specJudgedMonths[0];
-        const lastM = specJudgedMonths[specJudgedMonths.length - 1];
-        const firstMonthAll = mRows.find(m => m.month_label === firstM.month);
-        const lastMonthAll = mRows.find(m => m.month_label === lastM.month);
-
-        if (firstMonthAll && lastMonthAll && firstMonthAll.recall !== null && lastMonthAll.recall !== null && firstM.rate !== null && lastM.rate !== null) {
-          const recallGain = lastMonthAll.recall - firstMonthAll.recall;
-          const specDrop = firstM.rate - lastM.rate;
-          if (recallGain >= config.over_corrected_recall_gain_pp && specDrop >= config.over_corrected_specificity_drop_pp) {
-            isOverCorrected = true;
-          }
-        }
+      // Over-corrected: from first to latest judged month, recall up >= 5pp and specificity down >= 20pp
+      let overCorrected = false;
+      if (specStatus !== "Low sample" && recallStatus !== "Low sample" && rJ.length >= 2 && sJ.length >= 2) {
+        const gain = rJ[rJ.length - 1].rate - rJ[0].rate;
+        const drop = sJ[0].rate - sJ[sJ.length - 1].rate;
+        overCorrected = gte(gain, cfg.over_corrected_recall_gain_pp) && gte(drop, cfg.over_corrected_specificity_drop_pp);
       }
 
-      let overallStatus = "Low sample";
-      if (isOverCorrected) {
-        overallStatus = "Over-corrected";
-      } else if (recallStatus === "Low sample" && specStatus === "Low sample") {
-        overallStatus = "Low sample";
-      } else {
-        const pR = statusPriority[recallStatus] || 99;
-        const pS = statusPriority[specStatus] || 99;
-        overallStatus = pR <= pS ? recallStatus : specStatus;
-      }
+      let overall;
+      if (overCorrected) overall = "Over-corrected";
+      else if (recallStatus === "Low sample" && specStatus === "Low sample") overall = "Low sample";
+      else overall = STATUS_PRIORITY[recallStatus] <= STATUS_PRIORITY[specStatus] ? recallStatus : specStatus;
 
-      // Weeks below & weeks judged
-      let weeksJudgedCount = 0;
-      let weeksBelowCount = 0;
-      wRows.forEach(w => {
-        if (w.recall_judged === 1) {
-          weeksJudgedCount++;
-          if (w.recall_flag === 1) weeksBelowCount++;
-        }
-        if (w.specificity_judged === 1) {
-          weeksJudgedCount++;
-          if (w.specificity_flag === 1) weeksBelowCount++;
-        }
-      });
+      let action = ACTIONS[overall];
+      if (recallStatus === "Low sample" && specStatus !== "Low sample") action += " (Recall: low sample.)";
+      if (specStatus === "Low sample" && recallStatus !== "Low sample") action += " (Specificity: low sample.)";
 
-      // Dynamic month columns
+      const rWJ = wRows.filter(w => w.recall_judged), sWJ = wRows.filter(w => w.specificity_judged);
+      const rWF = rWJ.filter(w => w.recall_flag), sWF = sWJ.filter(w => w.specificity_flag);
+      const weekKey = w => `${w.month_key}|${w.week_of_month}`;
+      const judgedWeeks = new Set([...rWJ, ...sWJ].map(weekKey));
+      const flaggedWeeks = new Set([...rWF, ...sWF].map(weekKey));
+
       const monthCols = {};
-      configuredMonths.forEach(m => {
-        const mRow = mRows.find(r => r.month_label === m.label);
-        monthCols[`${m.label}_recall`] = mRow && mRow.recall !== null ? mRow.recall : null;
-        monthCols[`${m.label}_specificity`] = mRow && mRow.specificity !== null ? mRow.specificity : null;
-        monthCols[`${m.label}_recall_flag`] = mRow ? mRow.recall_flag : 0;
-        monthCols[`${m.label}_specificity_flag`] = mRow ? mRow.specificity_flag : 0;
-        monthCols[`${m.label}_recall_judged`] = mRow ? mRow.recall_judged : 0;
-        monthCols[`${m.label}_specificity_judged`] = mRow ? mRow.specificity_judged : 0;
-      });
-
-      const action = getRecommendedAction(overallStatus, recallStatus, specStatus);
+      for (const mo of months) {
+        const r = mRows.find(x => x.month_key === mo.key);
+        monthCols[`${mo.key}_recall`] = r ? r.recall : null;
+        monthCols[`${mo.key}_specificity`] = r ? r.specificity : null;
+        monthCols[`${mo.key}_recall_flag`] = r ? r.recall_flag : 0;
+        monthCols[`${mo.key}_specificity_flag`] = r ? r.specificity_flag : 0;
+        monthCols[`${mo.key}_recall_judged`] = r ? r.recall_judged : 0;
+        monthCols[`${mo.key}_specificity_judged`] = r ? r.specificity_judged : 0;
+      }
 
       paramStatus.push({
-        segment: seg.name,
-        param: p.name,
-        ...monthCols,
-        weeks_below: weeksBelowCount,
-        weeks_judged: weeksJudgedCount,
-        false_fails: totalFF,
-        false_passes: totalFP,
-        pass_side_calls: passSideCalls,
-        fail_side_calls: failSideCalls,
-        recall_status: recallStatus,
-        specificity_status: specStatus,
-        overall_status: overallStatus,
-        action
+        segment: seg.name, param: p.name, ...monthCols,
+        weeks_below: flaggedWeeks.size, weeks_judged: judgedWeeks.size,
+        recall_weeks_below: rWF.length, recall_weeks_judged: rWJ.length,
+        specificity_weeks_below: sWF.length, specificity_weeks_judged: sWJ.length,
+        false_fails: FF, false_passes: FP, pass_side_calls: passSide, fail_side_calls: failSide,
+        recall_status: recallStatus, specificity_status: specStatus, overall_status: overall, action
       });
 
-      // Section 4.7: Repetitive Failures table
-      const metricsToCheck = [
-        { metric: "Recall", status: recallStatus, judgedMonths: recallJudgedMonths, wFlagged: wRows.filter(w => w.recall_flag === 1).length, wJudged: wRows.filter(w => w.recall_judged === 1).length, errors: totalFF, sideCalls: passSideCalls, baseFloor: config.base_floor_pass_side },
-        { metric: "Specificity", status: specStatus, judgedMonths: specJudgedMonths, wFlagged: wRows.filter(w => w.specificity_flag === 1).length, wJudged: wRows.filter(w => w.specificity_judged === 1).length, errors: totalFP, sideCalls: failSideCalls, baseFloor: config.base_floor_fail_side }
+      // ---- Repetitive failures (per metric) ----
+      const metrics = [
+        { metric: "Recall", key: "recall", judged: rJ, wFlag: rWF.length, wJudged: rWJ.length, errors: FF, side: passSide, floor: cfg.base_floor_pass_side },
+        { metric: "Specificity", key: "specificity", judged: sJ, wFlag: sWF.length, wJudged: sWJ.length, errors: FP, side: failSide, floor: cfg.base_floor_fail_side }
       ];
+      for (const mc of metrics) {
+        const mFlag = mc.judged.filter(m => m.flag).length;
+        if (!(mc.wFlag >= cfg.repetitive_min_red_weeks || mFlag >= cfg.repetitive_min_red_months)) continue;
 
-      for (const mc of metricsToCheck) {
-        const mFlaggedCount = mc.judgedMonths.filter(m => m.flag === 1).length;
-        const isRepetitive = mc.wFlagged >= config.repetitive_min_red_weeks || mFlaggedCount >= config.repetitive_min_red_months;
-
-        if (isRepetitive) {
-          let fStatus = "Ongoing";
-          if (mc.sideCalls < mc.baseFloor) {
-            fStatus = "Low sample";
-          } else if (mc.judgedMonths.length > 0) {
-            const lastMonth = mc.judgedMonths[mc.judgedMonths.length - 1];
-            if (lastMonth.flag === 1) {
-              if (mc.judgedMonths.length >= 2) {
-                const prevMonth = mc.judgedMonths[mc.judgedMonths.length - 2];
-                if ((prevMonth.rate - lastMonth.rate) >= config.worsening_drop_pp) {
-                  fStatus = "Ongoing, worsening";
-                }
-              }
-            } else {
-              fStatus = "Resolved in latest month";
-            }
-          }
-
-          let reason = "";
-          if (isOverCorrected) {
-            reason = "Prompt over-corrected: recall gained while specificity dropped significantly.";
-          } else if (mc.metric === "Recall") {
-            reason = "Auto QA fails calls the auditor passes; the prompt is stricter or more literal than the auditor.";
-          } else {
-            reason = "Auto QA passes calls the auditor fails; the prompt is more lenient or lacks a fail condition.";
-          }
-
-          // Auditor Concentration check
-          const aMap = paramAuditorErrors.get(p.name) || new Map();
-          const audAuditMap = paramAuditorAudits.get(p.name) || new Map();
-          let auditorNote = "";
-          let totalAuditsForParam = 0;
-          audAuditMap.forEach(cnt => totalAuditsForParam += cnt);
-
-          for (const [aud, errCount] of aMap.entries()) {
-            if (errCount >= config.auditor_flag_min_errors) {
-              const errShare = errCount / (mc.errors || 1);
-              const auditShare = (audAuditMap.get(aud) || 0) / (totalAuditsForParam || 1);
-              if (errShare >= config.auditor_flag_share && auditShare > 0 && (errShare / auditShare) >= config.auditor_flag_ratio) {
-                auditorNote = `Auditor concentration: ${aud} holds ${(errShare * 100).toFixed(0)}% of disputes. Clear 20 disputed calls with auditor first.`;
-                break;
-              }
-            }
-          }
-
-          // Burst check (top 2 weeks >= 60% of errors)
-          const wMap = paramWeekErrors.get(p.name) || new Map();
-          const wCounts = Array.from(wMap.values()).sort((a, b) => b - a);
-          let burstNote = "";
-          if (mc.wJudged >= 4 && wCounts.length >= 2) {
-            const top2 = (wCounts[0] || 0) + (wCounts[1] || 0);
-            if ((top2 / (mc.errors || 1)) >= config.burst_top2_share) {
-              burstNote = `Burst flag: top two weeks account for ${((top2 / (mc.errors || 1)) * 100).toFixed(0)}% of total errors.`;
-            }
-          }
-
-          const trendStr = mc.judgedMonths.map(m => `${m.month} ${m.rate !== null ? (m.rate * 100).toFixed(1) + '%' : '-'}`).join(" -> ");
-          const observation = [trendStr, `${mc.wFlagged} of ${mc.wJudged} weeks flagged`, `${mc.errors} errors`, auditorNote, burstNote].filter(Boolean).join(" | ");
-
-          let nextStep = "";
-          if (fStatus === "Low sample") {
-            nextStep = "Low sample: add to audit sample.";
-          } else if (fStatus === "Resolved in latest month") {
-            nextStep = "Resolved: no prompt change, watch two more weeks.";
-          } else if (auditorNote) {
-            nextStep = "Clear 20 disputed calls with the auditor first.";
-          } else {
-            nextStep = "Pull 40 disputed calls, classify error modes, rewrite prompt, retest on ≥40 calls.";
-          }
-
-          failures.push({
-            segment: seg.name,
-            param: p.name,
-            metric: mc.metric,
-            status: fStatus,
-            weeks_below: mc.wFlagged,
-            weeks_judged: mc.wJudged,
-            errors: mc.errors,
-            reason,
-            observation,
-            next_step: nextStep
-          });
+        let status = "Ongoing";
+        if (mc.side < mc.floor) status = "Low sample";
+        else if (mc.judged.length) {
+          const last = mc.judged[mc.judged.length - 1];
+          if (!last.flag) status = "Resolved in latest month";
+          else if (mc.judged.length >= 2 && gte(mc.judged[mc.judged.length - 2].rate - last.rate, cfg.worsening_drop_pp)) status = "Ongoing, worsening";
         }
+
+        const reason = overCorrected
+          ? "Prompt over-corrected: recall gained while specificity dropped sharply."
+          : mc.metric === "Recall"
+            ? "Auto QA fails calls the auditor passes; the prompt is stricter or more literal than the auditor."
+            : "Auto QA passes calls the auditor fails; the prompt is more lenient or lacks a fail condition.";
+
+        // Auditor concentration: this metric's errors and this metric's side calls only
+        const errs = (audErr.get(p.name) || blank())[mc.key];
+        const sides = (audSide.get(p.name) || blank())[mc.key];
+        let auditorNote = "";
+        for (const [aud, n] of [...errs.entries()].sort((a, b) => b[1] - a[1])) {
+          if (n < cfg.auditor_flag_min_errors || mc.errors === 0 || mc.side === 0) continue;
+          const errShare = n / mc.errors;
+          const auditShare = (sides.get(aud) || 0) / mc.side;
+          if (gte(errShare, cfg.auditor_flag_share) && auditShare > 0 && gte(errShare / auditShare, cfg.auditor_flag_ratio)) {
+            auditorNote = `Auditor concentration: ${aud} holds ${(errShare * 100).toFixed(0)}% of ${mc.metric.toLowerCase()} disputes on ${(auditShare * 100).toFixed(0)}% of audits.`;
+            break;
+          }
+        }
+
+        // Burst: top 2 weeks hold >= 60% of this metric's errors
+        let burstNote = "";
+        const wCounts = [...((weekErr.get(p.name) || blank())[mc.key]).values()].sort((a, b) => b - a);
+        if (mc.wJudged >= 4 && wCounts.length >= 2 && mc.errors > 0) {
+          const share = (wCounts[0] + wCounts[1]) / mc.errors;
+          if (gte(share, cfg.burst_top2_share)) burstNote = `Burst: top two weeks hold ${(share * 100).toFixed(0)}% of errors.`;
+        }
+
+        const trend = mc.judged.map(m => `${m.month} ${m.rate !== null ? (m.rate * 100).toFixed(1) + "%" : "-"}`).join(" -> ");
+        const nextStep = status === "Low sample" ? "Low sample: add to the audit sample."
+          : status === "Resolved in latest month" ? "Resolved: no prompt change, watch two more weeks."
+          : auditorNote ? "Clear 20 disputed calls with the auditor first."
+          : "Pull 40 disputed calls, classify error modes, rewrite the prompt, retest on at least 40 calls.";
+
+        failures.push({
+          segment: seg.name, param: p.name, metric: mc.metric, status,
+          weeks_below: mc.wFlag, weeks_judged: mc.wJudged, errors: mc.errors, reason,
+          observation: [trend, `${mc.wFlag} of ${mc.wJudged} weeks flagged`, `${mc.errors} errors`, auditorNote, burstNote].filter(Boolean).join(" | "),
+          next_step: nextStep
+        });
       }
 
-      // Section 4.8: Every Week Below Threshold table (repetitive_all_weeks)
-      configuredMonths.forEach(m => {
-        const mWeeks = wRows.filter(w => w.month_label === m.label);
-        const mRow = mRows.find(r => r.month_label === m.label);
-
-        // Check Recall
-        const rJudgedWeeks = mWeeks.filter(w => w.recall_judged === 1);
-        if (rJudgedWeeks.length >= config.all_weeks_min_judged && rJudgedWeeks.every(w => w.recall_flag === 1)) {
-          repetitiveAllWeeks.push({
-            segment: seg.name,
-            param: p.name,
-            month_label: m.label,
-            metric: "Recall",
-            weeks_below: rJudgedWeeks.length,
-            weeks_judged: rJudgedWeeks.length,
-            month_rate: mRow && mRow.recall !== null ? +(mRow.recall * 100).toFixed(1) : null,
-            errors: mRow ? mRow.false_fail : 0
-          });
+      // ---- Every judged week below threshold in a month ----
+      for (const mo of months) {
+        const wk = wRows.filter(w => w.month_key === mo.key);
+        const mr = mRows.find(r => r.month_key === mo.key);
+        for (const [metric, jk, fk, rk, ek] of [["Recall", "recall_judged", "recall_flag", "recall", "false_fail"], ["Specificity", "specificity_judged", "specificity_flag", "specificity", "false_pass"]]) {
+          const judged = wk.filter(w => w[jk]);
+          if (judged.length >= cfg.all_weeks_min_judged && judged.every(w => w[fk])) {
+            allWeeks.push({ segment: seg.name, param: p.name, month_key: mo.key, month_label: mo.label, metric, weeks_below: judged.length, weeks_judged: judged.length, month_rate: mr && mr[rk] !== null ? +(mr[rk] * 100).toFixed(1) : null, errors: mr ? mr[ek] : 0 });
+          }
         }
-
-        // Check Specificity
-        const sJudgedWeeks = mWeeks.filter(w => w.specificity_judged === 1);
-        if (sJudgedWeeks.length >= config.all_weeks_min_judged && sJudgedWeeks.every(w => w.specificity_flag === 1)) {
-          repetitiveAllWeeks.push({
-            segment: seg.name,
-            param: p.name,
-            month_label: m.label,
-            metric: "Specificity",
-            weeks_below: sJudgedWeeks.length,
-            weeks_judged: sJudgedWeeks.length,
-            month_rate: mRow && mRow.specificity !== null ? +(mRow.specificity * 100).toFixed(1) : null,
-            errors: mRow ? mRow.false_pass : 0
-          });
-        }
-      });
+      }
     }
 
-    // Sort param_status by overall status priority then false_fails + false_passes descending
-    paramStatus.sort((a, b) => {
-      const pA = a.overall_status === "Over-corrected" ? 0 : (statusPriority[a.overall_status] || 99);
-      const pB = b.overall_status === "Over-corrected" ? 0 : (statusPriority[b.overall_status] || 99);
-      if (pA !== pB) return pA - pB;
-      return (b.false_fails + b.false_passes) - (a.false_fails + a.false_passes);
-    });
+    paramStatus.sort((a, b) => (STATUS_PRIORITY[a.overall_status] - STATUS_PRIORITY[b.overall_status]) || ((b.false_fails + b.false_passes) - (a.false_fails + a.false_passes)));
+    failures.sort((a, b) => ((FAILURE_ORDER[a.status] || 99) - (FAILURE_ORDER[b.status] || 99)) || (b.errors - a.errors));
 
-    // Sort failures by status (worsening, ongoing, resolved, low sample) then errors descending
-    const failStatusOrder = { "Ongoing, worsening": 1, "Ongoing": 2, "Resolved in latest month": 3, "Low sample": 4 };
-    failures.sort((a, b) => {
-      const oA = failStatusOrder[a.status] || 99;
-      const oB = failStatusOrder[b.status] || 99;
-      if (oA !== oB) return oA - oB;
-      return b.errors - a.errors;
-    });
+    const statusCounts = Object.fromEntries(Object.keys(STATUS_PRIORITY).map(k => [k, 0]));
+    paramStatus.forEach(p => { statusCounts[p.overall_status]++; });
 
-    // Overall status counts summary
-    const statusCounts = {
-      Chronic: 0,
-      Regressing: 0,
-      Intermittent: 0,
-      Improving: 0,
-      Stable: 0,
-      "Over-corrected": 0,
-      "Low sample": 0
-    };
-    paramStatus.forEach(p => {
-      if (statusCounts[p.overall_status] !== undefined) {
-        statusCounts[p.overall_status]++;
-      }
-    });
-
-    const runMeta = {
-      timestamp: new Date().toISOString(),
-      segment: seg.name,
-      segmentId: seg.id,
-      distinctCalls: distinctCalls.size,
-      parametersCount: parameters.length,
-      statusCounts,
-      thresholds: {
-        recall_target: `${(config.recall_threshold * 100).toFixed(0)}%`,
-        recall_flag_line: `<${(recallFlagLine * 100).toFixed(0)}%`,
-        specificity_target: `${(config.specificity_threshold * 100).toFixed(0)}%`,
-        specificity_flag_line: `<${(specFlagLine * 100).toFixed(0)}%`,
-        tolerance_pp: `${(config.tolerance_pp * 100).toFixed(0)}%`,
-        week_floor_pass_side: config.week_floor_pass_side,
-        week_floor_fail_side: config.week_floor_fail_side,
-        base_floor_pass_side: config.base_floor_pass_side,
-        base_floor_fail_side: config.base_floor_fail_side
-      }
-    };
-
+    const issues = seg.issues || {};
+    const windowCalls = seg.calls.filter(c => c.date && monthByKey.has(c.date.slice(0, 7)));
     return {
-      run_meta: runMeta,
+      run_meta: {
+        timestamp: new Date().toISOString(),
+        segment: seg.name,
+        segmentId: seg.id,
+        sheetName: seg.sheetName,
+        months: months.map(m => m.label),
+        audit_rows: windowCalls.length,
+        distinctCalls: new Set(windowCalls.map(c => c.id)).size,
+        parametersCount: seg.parameters.length,
+        statusCounts,
+        thresholds: {
+          recall_target: `${(cfg.recall_threshold * 100).toFixed(0)}%`,
+          recall_flag_line: `<${(recallLine * 100).toFixed(0)}%`,
+          specificity_target: `${(cfg.specificity_threshold * 100).toFixed(0)}%`,
+          specificity_flag_line: `<${(specLine * 100).toFixed(0)}%`,
+          tolerance_pp: `${(cfg.tolerance_pp * 100).toFixed(0)}pp`,
+          week_floor_pass_side: cfg.week_floor_pass_side,
+          week_floor_fail_side: cfg.week_floor_fail_side,
+          base_floor_pass_side: cfg.base_floor_pass_side,
+          base_floor_fail_side: cfg.base_floor_fail_side
+        }
+      },
       statusCounts,
       param_status: paramStatus,
       agg_week: aggWeek,
       agg_month: aggMonth,
       failures,
-      repetitive_all_weeks: repetitiveAllWeeks,
-      cleaning_report: cleaningReport,
-      fact_verdicts_sample: factVerdicts.slice(0, 100),
-      total_fact_verdicts: factVerdicts.length,
-      configured_months: configuredMonths
+      repetitive_all_weeks: allWeeks,
+      cleaning_report: {
+        parametersCount: seg.parameters.length,
+        parametersWithoutManual: seg.parametersWithoutManual || [],
+        rowsKept: seg.calls.length,
+        rowsSkippedNoVerdict: issues.skippedNoVerdict || 0,
+        rowsDroppedNoDate: issues.unparsedDateCount || 0,
+        droppedSamples: (issues.unparsedDates || []).slice(0, 10),
+        unmappedValues: issues.unmappedValues || {},
+        duplicateCallIds: issues.duplicateRows || 0,
+        rowsPerMonth,
+        verdictCellsWritten: verdictCells
+      },
+      fact_verdicts_sample: facts.slice(0, 100),
+      total_fact_verdicts: facts.length,
+      configured_months: months
     };
   }
 }
 
 module.exports = PipelineService;
+module.exports.DEFAULT_CONFIG = DEFAULT_CONFIG;
+module.exports.metricStatus = metricStatus;

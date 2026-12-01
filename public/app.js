@@ -11,7 +11,7 @@ let state = {
     auditor: "all",
     search: "",
     excludeTranscriptErrors: true,
-    includeNA: true,
+    includeNA: false,
     onlyDiscrepancies: false,
     parameter: null,
     page: 1,
@@ -35,6 +35,40 @@ let state = {
   lastSyncedAt: null,
   isAutoSyncing: false
 };
+
+
+// ---------------------------------------------------------------------------
+// Safety helpers: every value that comes from a sheet or the server is escaped
+// before it is put into HTML. jsArg() is for values passed into inline handlers.
+// ---------------------------------------------------------------------------
+function esc(v) {
+  return String(v === undefined || v === null ? "" : v)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function jsArg(v) {
+  return esc(JSON.stringify(String(v === undefined || v === null ? "" : v)));
+}
+
+// Admin token for actions that change data (stored for this browser tab only)
+function getAdminToken() {
+  try { return sessionStorage.getItem("qa_admin_token") || ""; } catch (e) { return ""; }
+}
+async function apiWrite(url, options = {}) {
+  const send = () => fetch(url, {
+    method: "POST",
+    ...options,
+    headers: { ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}), "x-admin-token": getAdminToken() }
+  });
+  let res = await send();
+  if (res.status === 401) {
+    const token = window.prompt("Admin token required for this action:");
+    if (!token) return res;
+    try { sessionStorage.setItem("qa_admin_token", token.trim()); } catch (e) {}
+    res = await send();
+  }
+  return res;
+}
 
 let searchDebounceTimer = null;
 
@@ -69,8 +103,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // 2. Fetch live metadata and status in parallel without blocking
   await Promise.all([
     checkLiveSheetStatus(),
-    loadSegments(),
-    fetchSheetNames()
+    loadSegments()
   ]);
 
   renderSegmentPills();
@@ -125,14 +158,14 @@ function startAutoSyncPolling() {
       const status = await res.json();
       
       const lastSyncTime = document.getElementById("live-sync-last-time");
-      if (lastSyncTime && status.lastSyncedAt) {
-        lastSyncTime.innerText = `Last synced: ${new Date(status.lastSyncedAt).toLocaleTimeString()}`;
+      if (lastSyncTime) {
+        lastSyncTime.innerText = `Last successful sync: ${formatAgo(status.lastSuccessAt)}`;
       }
 
-      if (state.lastSyncedAt && status.lastSyncedAt && status.lastSyncedAt !== state.lastSyncedAt) {
-        console.log("[AutoSync] New live sheet sync detected from server:", status.lastSyncedAt);
+      if (state.lastSyncedAt && status.lastSuccessAt && status.lastSuccessAt !== state.lastSyncedAt) {
+        console.log("[AutoSync] New sync detected on server:", status.lastSuccessAt);
         state.isAutoSyncing = true;
-        state.lastSyncedAt = status.lastSyncedAt;
+        state.lastSyncedAt = status.lastSuccessAt;
 
         // Invalidate frontend caches so fresh data is loaded
         state.segmentCache = {};
@@ -146,15 +179,15 @@ function startAutoSyncPolling() {
 
         showToast("✓ Auto-synced with recent Google Sheets data");
         state.isAutoSyncing = false;
-      } else if (!state.lastSyncedAt && status.lastSyncedAt) {
-        state.lastSyncedAt = status.lastSyncedAt;
+      } else if (!state.lastSyncedAt && status.lastSuccessAt) {
+        state.lastSyncedAt = status.lastSuccessAt;
       }
     } catch (e) {
       console.debug("[AutoSync] Poll check skipped:", e.message);
     } finally {
       state.isAutoSyncing = false;
     }
-  }, 30 * 1000);
+  }, 60 * 1000);
 }
 
 // Load all segments metadata from API
@@ -204,14 +237,14 @@ function renderSegmentPills() {
     const isActive = s.id === state.currentSegment;
     return `
       <button 
-        onclick="switchSegment('${s.id}')"
+        onclick="switchSegment(${jsArg(s.id)})"
         class="segment-pill px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shrink-0 ${
           isActive 
             ? 'active bg-[#0F172A] text-white shadow-xs' 
             : 'bg-white border border-[#EAECF0] hover:bg-slate-50 text-slate-700'
         }"
       >
-        <span>${s.name}</span>
+        <span>${esc(s.name)}</span>
         <span class="px-1.5 py-0.2 rounded text-[10px] ${
           isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
         }">
@@ -231,12 +264,12 @@ function renderSidebarSegments() {
     const isActive = s.id === state.currentSegment;
     return `
       <button 
-        onclick="switchSegment('${s.id}')"
+        onclick="switchSegment(${jsArg(s.id)})"
         class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center justify-between transition ${
           isActive ? 'bg-[#E8F1F8] text-[#0F172A] font-bold' : 'text-slate-600 hover:bg-slate-50'
         }"
       >
-        <span class="truncate">${s.name}</span>
+        <span class="truncate">${esc(s.name)}</span>
         <span class="text-[10px] font-semibold ${isActive ? 'text-[#0F172A]' : 'text-slate-400'}">${s.overallAccuracy}%</span>
       </button>
     `;
@@ -291,7 +324,7 @@ async function switchSegment(segmentId) {
 async function loadSegmentFull(segmentId) {
   try {
     if (!state.segmentCache[segmentId]) {
-      const res = await fetch(`/api/segment/${segmentId}/full`);
+      const res = await fetch(`/api/segment/${encodeURIComponent(segmentId)}/full`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const fullData = await res.json();
       state.segmentCache[segmentId] = fullData;
@@ -331,15 +364,15 @@ function renderDatePresets(availableMonths, totalCalls) {
       const isActive = state.filters.activePreset === m.key;
       html += `
         <button 
-          onclick="setDatePreset('${m.key}', '${m.startDate}', '${m.endDate}')" 
-          id="btn-date-${m.key}" 
+          onclick="setDatePreset(${jsArg(m.key)}, ${jsArg(m.startDate)}, ${jsArg(m.endDate)})" 
+          id="btn-date-${esc(m.key)}" 
           class="date-preset-btn px-2.5 py-1 rounded-md text-[11px] font-bold transition ${
             isActive 
               ? 'bg-white text-[#0F172A] shadow-xs' 
               : 'text-slate-600 hover:text-slate-900'
           }"
         >
-          ${m.label} (${m.count})
+          ${esc(m.label)} (${m.count})
         </button>
       `;
     }
@@ -448,7 +481,7 @@ function resetFilters() {
     auditor: "all",
     search: "",
     excludeTranscriptErrors: true,
-    includeNA: true,
+    includeNA: false,
     onlyDiscrepancies: false,
     parameter: null,
     page: 1,
@@ -806,7 +839,7 @@ function updateAuditorDropdown(auditors) {
   const options = ['<option value="all">All Auditors</option>'];
 
   for (const aud of auditors) {
-    options.push(`<option value="${aud}" ${aud === currentVal ? "selected" : ""}>${aud}</option>`);
+    options.push(`<option value="${esc(aud)}" ${aud === currentVal ? "selected" : ""}>${esc(aud)}</option>`);
   }
   select.innerHTML = options.join("");
 }
@@ -844,12 +877,12 @@ function renderAuditorMiniTable(auditors) {
   tbody.innerHTML = auditors.slice(0, 5).map(a => {
     const initials = a.auditor.split(" ").map(w => w[0]).join("").substring(0, 2).toUpperCase() || "QA";
     return `
-      <tr class="hover:bg-slate-50 transition cursor-pointer" onclick="filterByAuditor('${a.auditor.replace(/'/g, "\\'")}')" title="Filter by ${a.auditor}">
+      <tr class="hover:bg-slate-50 transition cursor-pointer" onclick="filterByAuditor(${jsArg(a.auditor)})" title="Filter by ${esc(a.auditor)}">
         <td class="py-2.5 flex items-center gap-2">
           <div class="w-6 h-6 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-bold text-[10px] flex items-center justify-center shrink-0">
-            ${initials}
+            ${esc(initials)}
           </div>
-          <span class="font-bold text-xs text-slate-900 truncate max-w-[110px]">${a.auditor}</span>
+          <span class="font-bold text-xs text-slate-900 truncate max-w-[110px]">${esc(a.auditor)}</span>
         </td>
         <td class="py-2.5 text-right font-medium text-slate-600 text-xs">${a.totalCalls}</td>
         <td class="py-2.5 text-right font-bold text-slate-900 text-xs">${a.accuracyRate}%</td>
@@ -1002,9 +1035,9 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
           </span>
           <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <h4 class="font-bold text-xs text-slate-900 truncate" title="${p.name}">${p.name}</h4>
+              <h4 class="font-bold text-xs text-slate-900 truncate" title="${esc(p.name)}">${esc(p.name)}</h4>
               <span class="px-1.5 py-0.2 rounded text-[9px] font-bold border ${statusBadgeClass}">
-                ${statusLabel}
+                ${esc(statusLabel)}
               </span>
             </div>
             <div class="flex items-center gap-2 mt-0.5 text-[10px] text-slate-500 font-medium">
@@ -1019,7 +1052,7 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <button onclick="filterByParameter('${safeParamName}')" class="px-2 py-1 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-700 text-[10px] font-bold transition flex items-center gap-1 shadow-xs">
+          <button onclick="filterByParameter(${jsArg(p.name)})" class="px-2 py-1 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-700 text-[10px] font-bold transition flex items-center gap-1 shadow-xs">
             <span>${p.disagreements} Mismatches</span>
             <i data-lucide="chevron-right" class="w-3 h-3"></i>
           </button>
@@ -1039,10 +1072,10 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
             #${String(rank).padStart(2, '0')}
           </span>
           <div>
-            <h4 class="font-bold text-xs text-slate-900 leading-snug">${p.name}</h4>
+            <h4 class="font-bold text-xs text-slate-900 leading-snug">${esc(p.name)}</h4>
             <div class="flex items-center gap-2 mt-1">
               <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${statusBadgeClass}">
-                ${statusLabel}
+                ${esc(statusLabel)}
               </span>
               ${p.transcriptErrors > 0 ? `
                 <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1">
@@ -1115,9 +1148,9 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
         <!-- Filter Action Button -->
         <div class="shrink-0">
           <button 
-            onclick="filterByParameter('${safeParamName}')" 
+            onclick="filterByParameter(${jsArg(p.name)})" 
             class="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-700 text-[11px] font-bold transition flex items-center gap-1 shadow-xs"
-            title="Inspect calls with mismatches on ${p.name}"
+            title="Inspect calls with mismatches on ${esc(p.name)}"
           >
             <i data-lucide="filter" class="w-3 h-3 text-slate-400"></i>
             <span>${p.disagreements} Mismatches</span>
@@ -1179,13 +1212,13 @@ function renderCallsTable(pagination) {
     return `
       <tr class="hover:bg-slate-50 transition border-b border-[#EAECF0]">
         <td class="py-2.5 px-3">
-          <button onclick="openCallModal('${c.id}')" class="font-mono text-xs font-bold text-slate-900 hover:text-indigo-600 hover:underline">
+          <button onclick="openCallModal(${jsArg(c.id)})" class="font-mono text-xs font-bold text-slate-900 hover:text-indigo-600 hover:underline">
             ${c.id.length > 20 ? c.id.substring(0, 18) + '...' : c.id}
           </button>
         </td>
-        <td class="py-2.5 px-3 text-slate-500 font-medium text-[11px]">${c.date || '-'}</td>
-        <td class="py-2.5 px-3 font-semibold text-slate-800 text-xs">${c.auditor}</td>
-        <td class="py-2.5 px-3 text-slate-500 font-mono text-[11px]">${c.aht}</td>
+        <td class="py-2.5 px-3 text-slate-500 font-medium text-[11px]">${esc(c.date || '-')}</td>
+        <td class="py-2.5 px-3 font-semibold text-slate-800 text-xs">${esc(c.auditor)}</td>
+        <td class="py-2.5 px-3 text-slate-500 font-mono text-[11px]">${esc(c.aht)}</td>
         <td class="py-2.5 px-3">
           <span class="px-2 py-0.5 rounded text-[10px] font-bold ${
             c.mismatchCount > 0 ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-600'
@@ -1198,13 +1231,13 @@ function renderCallsTable(pagination) {
             <input 
               type="checkbox" 
               ${c.hasTranscriptError ? 'checked' : ''} 
-              onchange="toggleCallTranscriptError('${c.id}', this.checked)"
+              onchange="toggleCallTranscriptError(${jsArg(c.id)}, this.checked)"
               class="w-3.5 h-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-900 cursor-pointer"
             >
           </label>
         </td>
         <td class="py-2.5 px-3 text-right">
-          <button onclick="openCallModal('${c.id}')" class="px-2.5 py-1 bg-white border border-[#EAECF0] hover:border-slate-300 text-slate-700 rounded-lg font-bold text-[10px] transition shadow-xs">
+          <button onclick="openCallModal(${jsArg(c.id)})" class="px-2.5 py-1 bg-white border border-[#EAECF0] hover:border-slate-300 text-slate-700 rounded-lg font-bold text-[10px] transition shadow-xs">
             Inspect
           </button>
         </td>
@@ -1235,15 +1268,10 @@ async function toggleCallTranscriptError(callId, isChecked) {
 
   // Background persist
   try {
-    fetch("/api/transcript-error/toggle", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        segmentId: state.currentSegment,
-        callId,
-        isError: isChecked
-      })
-    }).catch(e => console.error("Background sync error:", e));
+    apiWrite("/api/transcript-error/toggle", {
+      body: JSON.stringify({ segmentId: state.currentSegment, callId, isError: isChecked })
+    }).then(r => { if (!r.ok) showToast("Transcript error change was not saved (admin token needed)"); })
+      .catch(e => console.error("Background save error:", e));
   } catch (e) {
     console.error("Error toggling transcript error:", e);
   }
@@ -1253,12 +1281,12 @@ async function toggleCallTranscriptError(callId, isChecked) {
 async function toggleParamTranscriptError(callId, paramName, isChecked) {
   const full = state.segmentCache[state.currentSegment];
   if (full) {
-    const callRow = full.calls.find(c => c[0] === callId);
     const pIdx = full.parameters.findIndex(p => p.name === paramName);
-    if (callRow && pIdx >= 0 && callRow[6][pIdx]) {
-      callRow[6][pIdx][2] = isChecked ? 1 : 0;
-      // Re-evaluate call-level hasTranscriptError
-      callRow[5] = callRow[6].some(p => p[2] === 1) ? 1 : 0;
+    for (const callRow of full.calls.filter(c => c[0] === callId)) {
+      if (pIdx >= 0 && callRow[6][pIdx] && (callRow[6][pIdx][0] || callRow[6][pIdx][1])) {
+        callRow[6][pIdx][2] = isChecked ? 1 : 0;
+        callRow[5] = callRow[6].some(p => p[2] === 1) ? 1 : 0;
+      }
     }
   }
 
@@ -1267,16 +1295,10 @@ async function toggleParamTranscriptError(callId, paramName, isChecked) {
 
   // Background persist
   try {
-    fetch("/api/transcript-error/toggle", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        segmentId: state.currentSegment,
-        callId,
-        paramName,
-        isError: isChecked
-      })
-    }).catch(e => console.error("Background sync error:", e));
+    apiWrite("/api/transcript-error/toggle", {
+      body: JSON.stringify({ segmentId: state.currentSegment, callId, paramName, isError: isChecked })
+    }).then(r => { if (!r.ok) showToast("Transcript error change was not saved (admin token needed)"); })
+      .catch(e => console.error("Background save error:", e));
   } catch (e) {
     console.error("Error toggling param transcript error:", e);
   }
@@ -1284,7 +1306,7 @@ async function toggleParamTranscriptError(callId, paramName, isChecked) {
 
 async function openCallModal(callId) {
   try {
-    const res = await fetch(`/api/call/${state.currentSegment}/${callId}`);
+    const res = await fetch(`/api/call/${encodeURIComponent(state.currentSegment)}/${encodeURIComponent(callId)}`);
     const call = await res.json();
     state.currentModalCall = call;
 
@@ -1310,19 +1332,19 @@ async function openCallModal(callId) {
 
       return `
         <tr class="hover:bg-slate-50">
-          <td class="py-2.5 px-4 font-bold text-slate-800">${p.name}</td>
+          <td class="py-2.5 px-4 font-bold text-slate-800">${esc(p.name)}</td>
           <td class="py-2.5 px-4">
-            <span class="px-2 py-0.5 rounded text-[11px] font-extrabold uppercase ${getStatusBadgeClass(p.auto)}">${p.auto}</span>
+            <span class="px-2 py-0.5 rounded text-[11px] font-extrabold uppercase ${getStatusBadgeClass(p.auto)}">${esc(p.auto)}</span>
           </td>
           <td class="py-2.5 px-4">
-            <span class="px-2 py-0.5 rounded text-[11px] font-extrabold uppercase ${getStatusBadgeClass(p.manual)}">${p.manual}</span>
+            <span class="px-2 py-0.5 rounded text-[11px] font-extrabold uppercase ${getStatusBadgeClass(p.manual)}">${esc(p.manual)}</span>
           </td>
           <td class="py-2.5 px-4">${matchBadge}</td>
           <td class="py-2.5 px-4 text-center">
             <input 
               type="checkbox" 
               ${p.transcriptError ? 'checked' : ''} 
-              onchange="toggleParamTranscriptError('${call.callId}', '${p.name}', this.checked)"
+              onchange="toggleParamTranscriptError(${jsArg(call.callId)}, ${jsArg(p.name)}, this.checked)"
               class="w-4 h-4 rounded text-[#6C5DD3] focus:ring-[#6C5DD3] cursor-pointer"
             >
           </td>
@@ -1365,10 +1387,10 @@ function renderAuditorHub(auditors) {
         <div class="flex items-center justify-between mb-3">
           <div class="flex items-center gap-2.5">
             <div class="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 font-bold flex items-center justify-center text-xs shadow-xs">
-              ${initials}
+              ${esc(initials)}
             </div>
             <div>
-              <h4 class="font-bold text-slate-900 text-xs">${a.auditor}</h4>
+              <h4 class="font-bold text-slate-900 text-xs">${esc(a.auditor)}</h4>
               <p class="text-[10px] text-slate-400 font-medium">Quality Auditor</p>
             </div>
           </div>
@@ -1407,11 +1429,11 @@ function renderAuditorHub(auditors) {
         </div>
 
         <button 
-          onclick="filterByAuditor('${safeAuditor}')"
+          onclick="filterByAuditor(${jsArg(a.auditor)})"
           class="mt-3 w-full bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 text-[11px] font-bold py-1.5 rounded-lg transition shadow-xs flex items-center justify-center gap-1.5"
         >
           <i data-lucide="filter" class="w-3 h-3 text-slate-400"></i>
-          <span>View Audits by ${a.auditor}</span>
+          <span>View Audits by ${esc(a.auditor)}</span>
         </button>
       </div>
     `;
@@ -1623,14 +1645,15 @@ function switchView(viewName) {
 }
 
 // Add Segment Modal Handlers
-async function fetchSheetNames(filePath) {
+async function fetchSheetNames(fileName) {
+  if (!fileName) return;
   try {
-    const url = filePath ? `/api/sheets?filePath=${encodeURIComponent(filePath)}` : "/api/sheets";
+    const url = `/api/sheets?file=${encodeURIComponent(fileName)}`;
     const res = await fetch(url);
     const sheets = await res.json();
     const select = document.getElementById("new-segment-sheet");
     if (select && Array.isArray(sheets)) {
-      select.innerHTML = sheets.map(s => `<option value="${s}">${s}</option>`).join("");
+      select.innerHTML = sheets.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
     }
   } catch (e) {
     console.error("Error fetching sheets:", e);
@@ -1679,18 +1702,14 @@ async function fetchTabsFromGoogleSheet() {
   if (statusEl) statusEl.innerHTML = `<span class="text-slate-600">Connecting to Google Sheet & fetching tabs...</span>`;
 
   try {
-    const res = await fetch("/api/sheets-from-url", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url })
-    });
+    const res = await apiWrite("/api/sheets-from-url", { body: JSON.stringify({ url }) });
     const result = await res.json();
     
     if (result.success && Array.isArray(result.sheets) && result.sheets.length > 0) {
-      state.uploadedFilePath = result.filePath;
+      state.uploadedFilePath = result.fileName;
       
       // Populate select dropdown
-      select.innerHTML = result.sheets.map(s => `<option value="${s}">${s}</option>`).join("");
+      select.innerHTML = result.sheets.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
       
       if (statusEl) {
         statusEl.innerHTML = `<span class="text-emerald-600 font-semibold">✓ Found ${result.sheets.length} tabs in sheet. Select a tab below!</span>`;
@@ -1700,11 +1719,11 @@ async function fetchTabsFromGoogleSheet() {
       handleTabSelected(result.sheets[0]);
     } else {
       if (statusEl) {
-        statusEl.innerHTML = `<span class="text-rose-600 font-semibold">✕ Failed: ${result.error || "No tabs found"}</span>`;
+        statusEl.innerHTML = `<span class="text-rose-600 font-semibold">✕ Failed: ${esc(result.error || "No tabs found")}</span>`;
       }
     }
   } catch (e) {
-    if (statusEl) statusEl.innerHTML = `<span class="text-rose-600 font-semibold">✕ Error: ${e.message}</span>`;
+    if (statusEl) statusEl.innerHTML = `<span class="text-rose-600 font-semibold">✕ Error: ${esc(e.message)}</span>`;
   } finally {
     if (btn) btn.disabled = false;
     if (btnText) btnText.innerText = "Fetch Tabs";
@@ -1754,16 +1773,13 @@ async function handleFileUpload(input) {
   if (status) status.innerText = "Uploading & analyzing file...";
 
   try {
-    const res = await fetch("/api/upload-excel", {
-      method: "POST",
-      body: formData
-    });
+    const res = await apiWrite("/api/upload-excel", { body: formData });
     const result = await res.json();
     if (result.success) {
-      state.uploadedFilePath = result.filePath;
+      state.uploadedFilePath = result.fileName;
       const select = document.getElementById("new-segment-sheet");
       if (select && Array.isArray(result.sheets)) {
-        select.innerHTML = result.sheets.map(s => `<option value="${s}">${s}</option>`).join("");
+        select.innerHTML = result.sheets.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
       }
       if (status) status.innerText = `Uploaded: ${result.filename} (${result.sheets.length} sheets found)`;
       if (result.sheets.length > 0) handleTabSelected(result.sheets[0]);
@@ -1788,6 +1804,10 @@ async function submitNewSegment() {
     alert("Please select a sheet tab and enter a segment name.");
     return;
   }
+  if (!state.uploadedFilePath) {
+    alert("Load a Google Sheet link or upload a workbook first.");
+    return;
+  }
 
   if (btn) btn.disabled = true;
   if (statusEl) statusEl.innerText = "Adding segment & calculating accuracy...";
@@ -1797,17 +1817,13 @@ async function submitNewSegment() {
       id: name.toLowerCase().replace(/[^a-z0-9_-]/g, "-"),
       name,
       sheetName,
-      filePath: state.uploadedFilePath || undefined,
+      fileName: state.uploadedFilePath,
       sheetUrl: sheetUrl || undefined,
       category,
       gender
     };
 
-    const res = await fetch("/api/segments/add", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
+    const res = await apiWrite("/api/segments/add", { body: JSON.stringify(payload) });
 
     const result = await res.json();
     if (result.success) {
@@ -1839,6 +1855,15 @@ function closeLiveSheetModal() {
   document.getElementById("live-sheet-modal").classList.add("hidden");
 }
 
+function formatAgo(iso) {
+  if (!iso) return "never";
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const h = Math.round(mins / 60);
+  return h < 48 ? `${h} h ago` : new Date(iso).toLocaleString();
+}
+
 async function checkLiveSheetStatus() {
   try {
     const res = await fetch("/api/live-sheet/status");
@@ -1847,97 +1872,52 @@ async function checkLiveSheetStatus() {
     const text = document.getElementById("live-indicator-text");
     const lastSyncTime = document.getElementById("live-sync-last-time");
     const container = document.getElementById("live-sheets-container");
+    const sheets = Array.isArray(status.sheets) ? status.sheets : [];
+    const okCount = sheets.filter(s => s.status === "ok").length;
+    const stale = !status.lastSuccessAt || (Date.now() - new Date(status.lastSuccessAt).getTime()) > 2 * (status.autoSyncMinutes || 30) * 60000;
+    const problems = sheets.length - okCount + (status.segmentErrors || []).length;
 
-    if (status.connected) {
-      if (dot) dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse";
-      if (text) text.innerText = `${(status.sheets && status.sheets.length) || 5} Sheets Synced`;
-      if (lastSyncTime && status.lastSyncedAt) {
-        lastSyncTime.innerText = `Last synced: ${new Date(status.lastSyncedAt).toLocaleTimeString()}`;
-      }
-    } else {
-      if (dot) dot.className = "w-2.5 h-2.5 rounded-full bg-amber-400";
-      if (text) text.innerText = "Connect Live";
-      if (lastSyncTime) lastSyncTime.innerText = "Local Excel cache active";
-    }
+    if (dot) dot.className = `w-2.5 h-2.5 rounded-full ${problems || stale ? "bg-amber-400" : "bg-emerald-500 animate-pulse"}`;
+    if (text) text.innerText = status.syncing ? "Syncing..." : `${okCount}/${sheets.length} sheets synced`;
+    if (lastSyncTime) lastSyncTime.innerText = `Last successful sync: ${formatAgo(status.lastSuccessAt)}${stale ? " (stale)" : ""}`;
+    state.lastSyncedAt = state.lastSyncedAt || status.lastSuccessAt;
 
-    if (container && Array.isArray(status.sheets)) {
-      container.innerHTML = status.sheets.map((sheet, idx) => `
+    if (container) {
+      const segErr = (status.segmentErrors || []).map(e => `<div class="p-2 mb-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700"><b>${esc(e.name)}:</b> ${esc(e.error)}</div>`).join("");
+      container.innerHTML = segErr + sheets.map(sheet => {
+        const ok = sheet.status === "ok";
+        const label = ok ? "Synced" : sheet.status === "never_synced" ? "Not synced yet" : "Sync failed";
+        return `
         <div class="p-3 bg-slate-50/70 hover:bg-slate-50 rounded-xl border border-slate-200 transition">
           <div class="flex items-center justify-between mb-2">
             <div class="flex items-center gap-2">
-              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-              <span class="text-xs font-bold text-slate-900">${sheet.name}</span>
-              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100/80 text-emerald-800 border border-emerald-200">${sheet.status || 'Active'}</span>
+              <span class="w-2 h-2 rounded-full ${ok ? "bg-emerald-500" : "bg-amber-400"}"></span>
+              <span class="text-xs font-bold text-slate-900">${esc(sheet.name)}</span>
+              <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${ok ? "bg-emerald-100/80 text-emerald-800 border border-emerald-200" : "bg-amber-50 text-amber-800 border border-amber-200"}">${esc(label)}</span>
             </div>
-            <a href="${sheet.url}" target="_blank" class="text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1 hover:underline">
+            <a href="${esc(sheet.url)}" target="_blank" rel="noopener" class="text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1 hover:underline">
               <span>Open Sheet</span>
               <i data-lucide="external-link" class="w-3 h-3"></i>
             </a>
           </div>
-          <div class="mb-2">
-            <input 
-              type="text" 
-              data-sheet-id="${sheet.id}" 
-              data-sheet-index="${idx}"
-              value="${sheet.url}" 
-              class="sheet-url-input w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-900"
-            >
-          </div>
+          <div class="text-[11px] text-slate-500 mb-2">Checked ${esc(formatAgo(sheet.lastCheckedAt))}${sheet.error ? ` &middot; <span class="text-rose-600">${esc(sheet.error)}</span>` : ""}</div>
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Segments:</span>
-            ${(sheet.segments || []).map(seg => `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-white border border-slate-200/80 text-slate-700 shadow-2xs">${seg}</span>`).join('')}
+            ${(sheet.segments || []).map(seg => `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-white border border-slate-200/80 text-slate-700 shadow-2xs">${esc(seg)}</span>`).join("")}
           </div>
-        </div>
-      `).join("");
+        </div>`;
+      }).join("");
       if (window.lucide) window.lucide.createIcons();
     }
+    return status;
   } catch (e) {
     console.error("Error checking live sheet status:", e);
   }
 }
 
+// Sheet links and the sync interval are fixed on the server (server/segments.js, AUTO_SYNC_MINUTES)
 async function saveAndSyncLiveSheets() {
-  const freqInput = document.getElementById("live-sync-frequency");
-  const statusMsg = document.getElementById("live-sync-status-msg");
-  const saveBtn = document.getElementById("btn-save-sync-modal");
-  const inputs = document.querySelectorAll(".sheet-url-input");
-
-  const sheets = [];
-  inputs.forEach(inp => {
-    const id = inp.getAttribute("data-sheet-id");
-    const url = inp.value.trim();
-    if (id && url) {
-      sheets.push({ id, url });
-    }
-  });
-
-  const autoSyncMinutes = freqInput ? freqInput.value : 5;
-  if (statusMsg) statusMsg.innerHTML = `<span class="text-indigo-600">Syncing all connected Google Sheets live...</span>`;
-  if (saveBtn) saveBtn.disabled = true;
-
-  try {
-    const res = await fetch("/api/live-sheet/update-sheets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sheets, autoSyncMinutes })
-    });
-    const result = await res.json();
-    if (result.success) {
-      if (statusMsg) statusMsg.innerHTML = `<span class="text-emerald-600">✓ All sheets synced successfully at ${new Date().toLocaleTimeString()}!</span>`;
-      state.segmentCache = {};
-      await checkLiveSheetStatus();
-      await loadSegments();
-      await loadSegmentFull(state.currentSegment);
-      showToast("✓ All 5 Google Sheets synchronized and live-matched!");
-      setTimeout(closeLiveSheetModal, 1500);
-    } else {
-      if (statusMsg) statusMsg.innerHTML = `<span class="text-rose-600">✕ Sync error: ${result.error || "Failed"}</span>`;
-    }
-  } catch (e) {
-    if (statusMsg) statusMsg.innerHTML = `<span class="text-rose-600">✕ Network error: ${e.message}</span>`;
-  } finally {
-    if (saveBtn) saveBtn.disabled = false;
-  }
+  return triggerManualLiveSync();
 }
 
 async function triggerManualLiveSync() {
@@ -1950,20 +1930,25 @@ async function triggerManualLiveSync() {
   if (btn) btn.disabled = true;
 
   try {
-    const res = await fetch("/api/live-sheet/sync", { method: "POST" });
+    const res = await apiWrite("/api/live-sheet/sync");
     const result = await res.json();
-    if (result.success) {
-      if (statusMsg) statusMsg.innerHTML = `<span class="text-emerald-600">✓ Synced successfully at ${new Date(result.lastSyncedAt).toLocaleTimeString()}!</span>`;
+    if (result.reason === "sync_in_progress") {
+      if (statusMsg) statusMsg.innerHTML = `<span class="text-amber-600">A sync is already running. Try again in a minute.</span>`;
+    } else if (result.success || result.partial) {
+      const failed = (result.syncedSheets || []).filter(x => x.status !== "ok");
+      if (statusMsg) statusMsg.innerHTML = failed.length
+        ? `<span class="text-amber-600">Synced with problems: ${esc(failed.map(f => `${f.name} (${f.error})`).join(", "))}</span>`
+        : `<span class="text-emerald-600">✓ All sheets synced at ${new Date().toLocaleTimeString()}${result.changedFiles && result.changedFiles.length ? "" : " (no changes)"}</span>`;
       state.segmentCache = {}; // Invalidate cache
       await checkLiveSheetStatus();
       await loadSegments();
       await loadSegmentFull(state.currentSegment);
-      showToast("✓ All 5 Google Sheets synced successfully!");
+      showToast(failed.length ? "Sync finished with problems" : "✓ Google Sheets synced");
     } else {
-      if (statusMsg) statusMsg.innerHTML = `<span class="text-rose-600">✕ Sync failed: ${result.error}</span>`;
+      if (statusMsg) statusMsg.innerHTML = `<span class="text-rose-600">✕ Sync failed: ${esc(result.error)}</span>`;
     }
   } catch (e) {
-    if (statusMsg) statusMsg.innerHTML = `<span class="text-rose-600">✕ Error: ${e.message}</span>`;
+    if (statusMsg) statusMsg.innerHTML = `<span class="text-rose-600">✕ Error: ${esc(e.message)}</span>`;
   } finally {
     if (spinner) spinner.classList.remove("animate-spin");
     if (btn) btn.disabled = false;
@@ -2044,10 +2029,10 @@ async function refreshDashboardLive(btn) {
   if (refreshText) refreshText.innerText = "Syncing Sheets...";
   
   try {
-    const res = await fetch("/api/live-sheet/sync", { method: "POST" });
+    const res = await apiWrite("/api/live-sheet/sync");
     const result = await res.json();
     
-    if (result.success) {
+    if (result.success || result.partial) {
       // Invalidate frontend cache
       state.segmentCache = {};
       
@@ -2063,10 +2048,10 @@ async function refreshDashboardLive(btn) {
         if (refreshIcon) refreshIcon.classList.remove("animate-spin");
       }, 2000);
       
-      showToast("✓ Live Google Sheets synced & matched successfully!");
+      showToast(result.success ? "✓ Google Sheets synced" : "Synced with problems: check the sync panel");
     } else {
       if (refreshText) refreshText.innerText = "Sync Failed";
-      alert("Sync failed: " + (result.error || "Unknown error"));
+      alert(result.reason === "sync_in_progress" ? "A sync is already running. Try again in a minute." : "Sync failed: " + (result.error || "all sheets failed, see the sync panel"));
       if (refreshBtn) refreshBtn.disabled = false;
       if (refreshIcon) refreshIcon.classList.remove("animate-spin");
     }
@@ -2087,7 +2072,7 @@ function showToast(message) {
     toast.className = "fixed bottom-5 right-5 z-50 bg-[#0F172A] text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 border border-slate-700 transition-all duration-300 transform translate-y-12 opacity-0";
     document.body.appendChild(toast);
   }
-  toast.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span><span>${message}</span>`;
+  toast.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span><span>${esc(message)}</span>`;
   toast.classList.remove("translate-y-12", "opacity-0");
   toast.classList.add("translate-y-0", "opacity-100");
   
@@ -2124,7 +2109,8 @@ function switchPipelineSubTab(subTab) {
 async function loadPipelineConfig() {
   try {
     const res = await fetch("/api/pipeline/config");
-    const cfg = await res.json();
+    const body = await res.json();
+    const cfg = body.config || body;
     state.pipeline.config = cfg;
     updatePipelineLegend(cfg);
   } catch (err) {
@@ -2223,12 +2209,10 @@ async function saveThresholds() {
   };
 
   try {
-    const res = await fetch("/api/pipeline/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    const updated = await res.json();
+    const res = await apiWrite("/api/pipeline/config", { body: JSON.stringify(payload) });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    const updated = body.config;
     state.pipeline.config = updated;
     updatePipelineLegend(updated);
     closeThresholdModal();
@@ -2242,8 +2226,10 @@ async function saveThresholds() {
 async function resetThresholdsToDefault() {
   if (!confirm("Reset all pipeline thresholds and floors to Traya QA Spec defaults?")) return;
   try {
-    const res = await fetch("/api/pipeline/config/reset", { method: "POST" });
-    const defCfg = await res.json();
+    const res = await apiWrite("/api/pipeline/config/reset");
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    const defCfg = body.config;
     state.pipeline.config = defCfg;
     updatePipelineLegend(defCfg);
     openThresholdModal();
@@ -2272,7 +2258,7 @@ async function loadPipelineData(segmentId) {
   } catch (err) {
     console.error("Pipeline data fetch error:", err);
     if (tbodyStatus) {
-      tbodyStatus.innerHTML = `<tr><td colspan="14" class="text-center py-8 text-rose-500 font-semibold">Failed to compute pipeline data: ${err.message}</td></tr>`;
+      tbodyStatus.innerHTML = `<tr><td colspan="14" class="text-center py-8 text-rose-500 font-semibold">Failed to compute pipeline data: ${esc(err.message)}</td></tr>`;
     }
   }
 }
@@ -2331,7 +2317,7 @@ function renderPipelineView(data) {
   renderAllWeeksTable(data.repetitive_all_weeks);
 
   // 6. Render Data Quality Panel
-  renderQualityPanel(data.fact_verdicts, data.cleaning_report);
+  renderQualityPanel(data.fact_verdicts_sample, data.cleaning_report);
 
   if (window.lucide) window.lucide.createIcons();
 }
@@ -2345,13 +2331,13 @@ function getPipelineStatusBadge(status) {
   if (s === "improving") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-300">Improving</span>`;
   if (s === "stable") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">Stable</span>`;
   if (s === "over-corrected") return `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-300">Over-corrected</span>`;
-  return `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">${status}</span>`;
+  return `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">${esc(status)}</span>`;
 }
 
 function formatPipelineRate(val, isFlag, isJudged) {
   if (val === null || val === undefined || val === "" || isJudged === 0 || isJudged === false) {
     const display = (val !== null && val !== undefined && val !== "") ? (typeof val === 'number' ? (val * 100).toFixed(1) + '%' : val) : '-';
-    return `<span class="text-slate-400 bg-slate-50 px-1.5 py-0.5 rounded text-[11px] font-mono">${display}</span>`;
+    return `<span class="text-slate-400 bg-slate-50 px-1.5 py-0.5 rounded text-[11px] font-mono">${esc(display)}</span>`;
   }
   const pct = typeof val === 'number' ? (val * 100).toFixed(1) + '%' : val;
   if (isFlag === 1 || isFlag === true) {
@@ -2360,9 +2346,27 @@ function formatPipelineRate(val, isFlag, isJudged) {
   return `<span class="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">${pct}</span>`;
 }
 
+// Months shown in the status table come from the server (rolling window, year aware)
+function pipelineMonths() {
+  const d = state.pipeline.data;
+  return d && Array.isArray(d.configured_months) ? d.configured_months : [];
+}
+
+function renderParamStatusHeader() {
+  const head = document.getElementById("pipeline-param-status-head");
+  if (!head) return;
+  const fixed = ["Weeks Flagged", "False Fails", "False Passes", "Recall Status", "Spec Status", "Overall Status"];
+  head.innerHTML = `
+    <th class="py-3 px-3.5 sticky left-0 bg-slate-50 z-10">Parameter</th>
+    ${pipelineMonths().map(m => `<th class="py-3 px-2 text-center">${esc(m.label)} Recall</th><th class="py-3 px-2 text-center">${esc(m.label)} Spec</th>`).join("")}
+    ${fixed.map(h => `<th class="py-3 px-2 text-center">${h}</th>`).join("")}
+    <th class="py-3 px-3 min-w-[220px]">Recommended Action</th>`;
+}
+
 function renderParamStatusTable(paramStatusList) {
   const tbody = document.getElementById("pipeline-param-status-body");
   if (!tbody) return;
+  renderParamStatusHeader();
   if (!paramStatusList || paramStatusList.length === 0) {
     tbody.innerHTML = `<tr><td colspan="14" class="text-center py-8 text-slate-400">No parameter status data available.</td></tr>`;
     return;
@@ -2371,21 +2375,18 @@ function renderParamStatusTable(paramStatusList) {
   tbody.innerHTML = paramStatusList.map(p => {
     const actionText = p.action || "";
     return `
-      <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${p.param.toLowerCase()}">
-        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${p.param}</td>
-        <td class="py-2 px-2 text-center">${formatPipelineRate(p.Sep_recall, p.Sep_recall_flag, p.Sep_recall_judged)}</td>
-        <td class="py-2 px-2 text-center">${formatPipelineRate(p.Sep_specificity, p.Sep_specificity_flag, p.Sep_specificity_judged)}</td>
-        <td class="py-2 px-2 text-center">${formatPipelineRate(p.Oct_recall, p.Oct_recall_flag, p.Oct_recall_judged)}</td>
-        <td class="py-2 px-2 text-center">${formatPipelineRate(p.Oct_specificity, p.Oct_specificity_flag, p.Oct_specificity_judged)}</td>
-        <td class="py-2 px-2 text-center">${formatPipelineRate(p.Nov_recall, p.Nov_recall_flag, p.Nov_recall_judged)}</td>
-        <td class="py-2 px-2 text-center">${formatPipelineRate(p.Nov_specificity, p.Nov_specificity_flag, p.Nov_specificity_judged)}</td>
+      <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${esc(p.param.toLowerCase())}">
+        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${esc(p.param)}</td>
+        ${pipelineMonths().map(m => `
+        <td class="py-2 px-2 text-center">${formatPipelineRate(p[`${m.key}_recall`], p[`${m.key}_recall_flag`], p[`${m.key}_recall_judged`])}</td>
+        <td class="py-2 px-2 text-center">${formatPipelineRate(p[`${m.key}_specificity`], p[`${m.key}_specificity_flag`], p[`${m.key}_specificity_judged`])}</td>`).join("")}
         <td class="py-2 px-2 text-center font-bold text-slate-800">${p.weeks_below || 0}</td>
         <td class="py-2 px-2 text-center text-rose-600 font-bold font-mono">${p.false_fails || 0}</td>
         <td class="py-2 px-2 text-center text-amber-600 font-bold font-mono">${p.false_passes || 0}</td>
         <td class="py-2 px-2.5 text-center">${getPipelineStatusBadge(p.recall_status)}</td>
         <td class="py-2 px-2.5 text-center">${getPipelineStatusBadge(p.specificity_status)}</td>
         <td class="py-2 px-2.5 text-center">${getPipelineStatusBadge(p.overall_status)}</td>
-        <td class="py-2 px-3 text-[11px] text-slate-600">${actionText}</td>
+        <td class="py-2 px-3 text-[11px] text-slate-600">${esc(actionText)}</td>
       </tr>
     `;
   }).join("");
@@ -2406,10 +2407,10 @@ function renderWeeklyTable(weeklyList) {
     const isSpecJudged = w.specificity_judged === 1 || w.specificity_judged === true;
 
     return `
-      <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${w.param.toLowerCase()}">
-        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${w.param}</td>
-        <td class="py-2 px-2 font-medium text-slate-700">${w.month_label}</td>
-        <td class="py-2 px-2 font-bold text-slate-800">${w.week_of_month}</td>
+      <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${esc(w.param.toLowerCase())}">
+        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${esc(w.param)}</td>
+        <td class="py-2 px-2 font-medium text-slate-700">${esc(w.month_label)}</td>
+        <td class="py-2 px-2 font-bold text-slate-800">${esc(w.week_of_month)}</td>
         <td class="py-2 px-2 text-center font-mono text-emerald-700 font-semibold">${w.true_pass}</td>
         <td class="py-2 px-2 text-center font-mono text-rose-600 font-semibold">${w.false_fail}</td>
         <td class="py-2 px-2 text-center font-mono text-emerald-700 font-semibold">${w.true_fail}</td>
@@ -2475,15 +2476,15 @@ function renderFailuresTable(failuresList) {
     else if (f.status === "Resolved") statusClass = "bg-emerald-100 text-emerald-800 border-emerald-300 font-bold";
 
     return `
-      <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${f.param.toLowerCase()}">
-        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${f.param}</td>
-        <td class="py-2 px-2 font-bold ${f.metric === 'Recall' ? 'text-indigo-600' : 'text-amber-600'}">${f.metric}</td>
-        <td class="py-2 px-2.5"><span class="px-2 py-0.5 rounded text-[10px] border ${statusClass}">${f.status}</span></td>
+      <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${esc(f.param.toLowerCase())}">
+        <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${esc(f.param)}</td>
+        <td class="py-2 px-2 font-bold ${f.metric === 'Recall' ? 'text-indigo-600' : 'text-amber-600'}">${esc(f.metric)}</td>
+        <td class="py-2 px-2.5"><span class="px-2 py-0.5 rounded text-[10px] border ${statusClass}">${esc(f.status)}</span></td>
         <td class="py-2 px-2 text-center font-bold text-slate-800">${f.weeks_below}</td>
         <td class="py-2 px-2 text-center font-mono font-bold text-rose-600">${f.errors}</td>
-        <td class="py-2 px-3 text-[11px] text-slate-700">${f.reason}</td>
-        <td class="py-2 px-3 text-[11px] text-slate-600">${f.observation || '-'}</td>
-        <td class="py-2 px-3 text-[11px] font-medium text-indigo-900">${f.next_step}</td>
+        <td class="py-2 px-3 text-[11px] text-slate-700">${esc(f.reason)}</td>
+        <td class="py-2 px-3 text-[11px] text-slate-600">${esc(f.observation || '-')}</td>
+        <td class="py-2 px-3 text-[11px] font-medium text-indigo-900">${esc(f.next_step)}</td>
       </tr>
     `;
   }).join("");
@@ -2498,10 +2499,10 @@ function renderAllWeeksTable(allWeeksList) {
   }
 
   tbody.innerHTML = allWeeksList.map(a => `
-    <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${a.param.toLowerCase()}">
-      <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${a.param}</td>
-      <td class="py-2 px-2 font-bold text-slate-800">${a.month_label}</td>
-      <td class="py-2 px-2 font-bold ${a.metric === 'Recall' ? 'text-indigo-600' : 'text-amber-600'}">${a.metric}</td>
+    <tr class="hover:bg-slate-50/60 transition pipeline-row" data-param="${esc(a.param.toLowerCase())}">
+      <td class="py-2.5 px-3.5 sticky left-0 bg-white font-bold text-slate-900 border-r border-slate-100">${esc(a.param)}</td>
+      <td class="py-2 px-2 font-bold text-slate-800">${esc(a.month_label)}</td>
+      <td class="py-2 px-2 font-bold ${a.metric === 'Recall' ? 'text-indigo-600' : 'text-amber-600'}">${esc(a.metric)}</td>
       <td class="py-2 px-2 text-center font-bold text-rose-600">${a.weeks_below}</td>
       <td class="py-2 px-2 text-center font-bold text-slate-700">${a.weeks_judged}</td>
       <td class="py-2 px-2 text-center font-mono font-bold text-slate-900">${typeof a.month_rate === 'number' ? a.month_rate.toFixed(1) + '%' : a.month_rate}</td>
@@ -2533,7 +2534,7 @@ function renderQualityPanel(factVerdicts, cleaningReport) {
         <p class="text-xs text-slate-500 mt-1">Verdict cells extracted & normalized (P, F, N)</p>
         <div class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
           <span>Total Rows Kept: <strong>${rowsKept.toLocaleString()}</strong></span>
-          <span>Rows Dropped (No Date): <strong class="text-rose-600">${rowsDropped}</strong></span>
+          <span>Rows without a readable date: <strong class="text-rose-600">${rowsDropped}</strong></span>
         </div>
       </div>
 
@@ -2550,12 +2551,12 @@ function renderQualityPanel(factVerdicts, cleaningReport) {
       <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
         <span class="text-[10px] font-bold uppercase text-slate-400">Monthly Volume Distribution</span>
         <div class="space-y-1.5 mt-2">
-          ${Object.entries(rowsPerM).map(([m, cnt]) => `
+          ${Object.entries(rowsPerM).map(([mRaw, cnt]) => { const m = esc(mRaw); return `
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-slate-700">${m}</span>
               <span class="font-mono font-bold text-slate-900">${cnt.toLocaleString()} rows</span>
             </div>
-          `).join("") || '<span class="text-xs text-slate-400">No monthly distribution available</span>'}
+          `; }).join("") || '<span class="text-xs text-slate-400">No monthly distribution available</span>'}
         </div>
       </div>
     `;
@@ -2568,7 +2569,7 @@ function renderQualityPanel(factVerdicts, cleaningReport) {
     } else {
       unmappedContainer.innerHTML = entries.map(([txt, count]) => `
         <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-medium bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1.5">
-          <span>"${txt}"</span>
+          <span>"${esc(txt)}"</span>
           <span class="px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-800 text-[10px] font-bold">${count}</span>
         </span>
       `).join("");
@@ -2599,16 +2600,13 @@ function exportPipelineCSV() {
   let filename = `${state.currentSegment}_qa_pipeline_${tab}.csv`;
 
   if (tab === "status") {
-    rows.push(["Parameter", "Sep Recall", "Sep Spec", "Oct Recall", "Oct Spec", "Nov Recall", "Nov Spec", "Weeks Flagged", "False Fails", "False Passes", "Recall Status", "Spec Status", "Overall Status", "Recommended Action"]);
+    const months = pipelineMonths();
+    const pctCell = v => (v !== null && v !== undefined ? (v * 100).toFixed(1) + "%" : "-");
+    rows.push(["Parameter", ...months.flatMap(m => [`${m.label} Recall`, `${m.label} Spec`]), "Weeks Flagged", "False Fails", "False Passes", "Recall Status", "Spec Status", "Overall Status", "Recommended Action"]);
     (state.pipeline.data.param_status || []).forEach(p => {
       rows.push([
         p.param,
-        p.Sep_recall !== null && p.Sep_recall !== undefined ? (p.Sep_recall * 100).toFixed(1) + "%" : "-",
-        p.Sep_specificity !== null && p.Sep_specificity !== undefined ? (p.Sep_specificity * 100).toFixed(1) + "%" : "-",
-        p.Oct_recall !== null && p.Oct_recall !== undefined ? (p.Oct_recall * 100).toFixed(1) + "%" : "-",
-        p.Oct_specificity !== null && p.Oct_specificity !== undefined ? (p.Oct_specificity * 100).toFixed(1) + "%" : "-",
-        p.Nov_recall !== null && p.Nov_recall !== undefined ? (p.Nov_recall * 100).toFixed(1) + "%" : "-",
-        p.Nov_specificity !== null && p.Nov_specificity !== undefined ? (p.Nov_specificity * 100).toFixed(1) + "%" : "-",
+        ...months.flatMap(m => [pctCell(p[`${m.key}_recall`]), pctCell(p[`${m.key}_specificity`])]),
         p.weeks_below || 0,
         p.false_fails || 0,
         p.false_passes || 0,
@@ -2666,7 +2664,7 @@ function exportPipelineCSV() {
     });
   } else {
     rows.push(["Metric", "Value"]);
-    const q = state.pipeline.data.fact_verdicts || {};
+    const q = state.pipeline.data.fact_verdicts_sample || {};
     rows.push(["Verdicts Written", q.verdicts_written]);
     rows.push(["Rows Kept", q.rows_kept]);
     rows.push(["Rows Dropped No Date", q.rows_dropped_no_date]);

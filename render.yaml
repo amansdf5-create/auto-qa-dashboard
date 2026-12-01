@@ -3,8 +3,18 @@ services:
     name: auto-qa-data-dashboard
     env: node
     plan: free
-    buildCommand: npm install
+    buildCommand: npm install --omit=dev
     startCommand: npm start
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: AUTO_SYNC_MINUTES
+        value: "30"
+      # Set in the Render dashboard (do not commit the value):
+      - key: ADMIN_TOKEN
+        sync: false
+      # Optional: path of a mounted persistent disk so transcript-error flags and
+      # threshold changes survive restarts (Render Disks are a paid feature)
+      - key: DATA_DIR
+        sync: false
