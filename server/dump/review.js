@@ -162,6 +162,21 @@ function prettyDate(iso) {
   return `${d} ${months[m - 1]} ${y}`;
 }
 
+// Table rows: one parameter per row and one QA per row, with that QA's failed call IDs grouped.
+// Parameters in Fail % order, QAs in list order. A call failing two top parameters appears under both.
+function groupRows(e) {
+  const qaOrder = (e.perQa || []).map(q => q.name);
+  for (const r of e.rows) if (!qaOrder.includes(r.qaName)) qaOrder.push(r.qaName);
+  const groups = [];
+  for (const t of e.topParameters) {
+    for (const qa of qaOrder) {
+      const callIds = e.rows.filter(r => r.qaName === qa && r.failedParameters.includes(t.name)).map(r => r.callId);
+      if (callIds.length) groups.push({ parameter: t.name, failPct: t.failPct, callIds, segment: e.segment, qaName: qa });
+    }
+  }
+  return groups;
+}
+
 function draftEmail(e, { senderName = "", dueBy = "end of day tomorrow" } = {}) {
   const day = prettyDate(e.date);
   const n = e.rows.length;
@@ -176,8 +191,8 @@ function draftEmail(e, { senderName = "", dueBy = "end of day tomorrow" } = {}) 
     "Hi team,", "", intro, "", ask, "",
     `Top parameters by Fail % on ${day}: ${topLine}.`,
     split ? `Calls per QA: ${split}.` : "", "",
-    "Parameter | Call ID | Segment | QA name",
-    ...e.rows.map(r => `${r.failedParameters.join(", ")} | ${r.callId} | ${r.segment} | ${r.qaName}`), "",
+    "Parameter | Call IDs | Segment | QA name",
+    ...groupRows(e).map(g => `${g.parameter} | ${g.callIds.join(", ")} | ${g.segment} | ${g.qaName}`), "",
     sign
   ].join("\n");
 
@@ -190,9 +205,9 @@ function draftEmail(e, { senderName = "", dueBy = "end of day tomorrow" } = {}) 
 <p><strong>Top parameters by Fail % on ${escHtml(day)}:</strong> ${escHtml(topLine)}.</p>
 ${split ? `<p><strong>Calls per QA:</strong> ${escHtml(split)}.</p>` : ""}
 <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:8px 0 12px;">
-<thead><tr><th style="${th}">Parameter</th><th style="${th}">Call ID</th><th style="${th}">Segment</th><th style="${th}">QA name</th></tr></thead>
+<thead><tr><th style="${th}">Parameter</th><th style="${th}">Call IDs</th><th style="${th}">Segment</th><th style="${th}">QA name</th></tr></thead>
 <tbody>
-${e.rows.map(r => `<tr><td style="${td}">${escHtml(r.failedParameters.join(", "))}</td><td style="${td}font-family:Consolas,Menlo,monospace;">${escHtml(r.callId)}</td><td style="${td}">${escHtml(r.segment)}</td><td style="${td}">${escHtml(r.qaName)}</td></tr>`).join("\n")}
+${groupRows(e).map(g => `<tr><td style="${td}font-weight:bold;">${escHtml(g.parameter)}</td><td style="${td}font-family:Consolas,Menlo,monospace;font-size:12px;">${g.callIds.map(escHtml).join("<br>")}</td><td style="${td}">${escHtml(g.segment)}</td><td style="${td}">${escHtml(g.qaName)}</td></tr>`).join("\n")}
 </tbody></table>
 <p>${senderName ? `Thanks,<br>${escHtml(senderName)}` : "Thanks"}</p>
 </body></html>`;
@@ -215,4 +230,4 @@ function alreadySent(segmentCode, date) {
 }
 
 module.exports = {
-  parseRecipientLines, recipientsSource, segmentLabel, getRecipients, saveRecipients, validateRecipients, availableDays, computeReview, draftEmail, readLog, appendLog, alreadySent, prettyDate };
+  groupRows, parseRecipientLines, recipientsSource, segmentLabel, getRecipients, saveRecipients, validateRecipients, availableDays, computeReview, draftEmail, readLog, appendLog, alreadySent, prettyDate };

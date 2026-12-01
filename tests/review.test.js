@@ -73,7 +73,7 @@ test("a segment with no QA mapped gives a warning, not an email", () => {
 test("email draft: team greeting, column order, no per-person line, escaping", () => {
   const m = review.draftEmail({ to: [{ name: "Priya Shah", email: "p@x.com" }, { name: "Rohit Rao", email: "r@x.com" }], segment: "O3 Male", date: "2026-11-29", topParameters: [{ name: "A <b>", failPct: 50 }], perQa: [{ name: "Priya Shah", calls: 1 }], rows: [{ callId: "<script>x</script>", segment: "O3 Male", failedParameters: ["A <b>"], qaName: "Priya Shah" }] }, { senderName: "Ashutosh Bajpai" });
   assert.equal(m.subject, "Auto QA fails to review: O3 Male, 29 November 2026 (1 call)");
-  assert.match(m.html, /<th[^>]*>Parameter<\/th><th[^>]*>Call ID<\/th><th[^>]*>Segment<\/th><th[^>]*>QA name<\/th>/);
+  assert.match(m.html, /<th[^>]*>Parameter<\/th><th[^>]*>Call IDs<\/th><th[^>]*>Segment<\/th><th[^>]*>QA name<\/th>/);
   assert.ok(!m.html.includes("<script>"));
   assert.match(m.html, /&lt;script&gt;/);
   assert.match(m.text, /^Hi team,/);
@@ -131,4 +131,16 @@ test("QA list from the QA_RECIPIENTS setting when nothing is saved", () => {
     process.env.QA_RECIPIENTS = "bad line without email";
     assert.deepEqual(review.getRecipients(), []);
   } finally { if (prev === undefined) delete process.env.QA_RECIPIENTS; else process.env.QA_RECIPIENTS = prev; }
+});
+
+test("table rows: one parameter and one QA per row, call IDs grouped", () => {
+  const e = { segment: "O3 Male", topParameters: [{ name: "A", failPct: 50 }, { name: "B", failPct: 25 }], perQa: [{ name: "Priya", calls: 2 }, { name: "Rohit", calls: 1 }],
+    rows: [{ callId: "c1", failedParameters: ["A", "B"], qaName: "Priya" }, { callId: "c2", failedParameters: ["A"], qaName: "Priya" }, { callId: "c3", failedParameters: ["B"], qaName: "Rohit" }] };
+  assert.deepEqual(review.groupRows(e).map(g => [g.parameter, g.callIds, g.segment, g.qaName]), [
+    ["A", ["c1", "c2"], "O3 Male", "Priya"],
+    ["B", ["c1"], "O3 Male", "Priya"],
+    ["B", ["c3"], "O3 Male", "Rohit"]
+  ]);
+  const text = review.draftEmail({ ...e, to: [{ name: "Priya", email: "p@x.com" }], date: "2026-11-29" }).text;
+  assert.match(text, /^A \| c1, c2 \| O3 Male \| Priya$/m);
 });

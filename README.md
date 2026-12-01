@@ -37,7 +37,7 @@ On the Parameter Summary tab, after an Auto QA export is uploaded, admins see **
 
 1. Pick a day (from `evaluated_at`, IST). Defaults: top 5 parameters, at least 10 evaluated calls per parameter.
 2. **Preview emails**: per segment (`group_code`), the top 5 parameters by Fail % for that day, every call that failed any of them, and the split between that segment's QAs (round robin, so counts differ by at most one).
-3. **Send emails** (click twice to confirm). One email per segment goes from `MAIL_FROM` to all of that segment's QAs, addressed "Hi team", with a "Calls per QA" line and a table: Parameter, Call ID, Segment, QA name (rows grouped by QA).
+3. **Send emails** (click twice to confirm). One email per segment goes from `MAIL_FROM` to all of that segment's QAs, addressed "Hi team", with a "Calls per QA" line and a table with one row per parameter and QA: Parameter | Call IDs (grouped) | Segment | QA name.
 
 Guards: a preview can be sent once; sending the same segment and day again needs an explicit "Send again anyway"; every send is logged (`GET /api/review/log`). Segments with no QA mapped are listed as warnings and skipped.
 

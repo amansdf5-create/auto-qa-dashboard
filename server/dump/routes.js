@@ -226,7 +226,7 @@ function addReviewRoutes(router, { requireAdmin }) {
         warnings: result.warnings,
         alreadySent: already.filter(a => a.sends > 0),
         mail: mailer.status(),
-        emails: drafted.map(m => ({ to: m.to, segment: m.segment, calls: m.rows.length, subject: m.subject, html: m.html, rows: m.rows.map(r => ({ callId: r.callId, segment: r.segment, failedParameters: r.failedParameters, qaName: r.qaName })) }))
+        emails: drafted.map(m => ({ to: m.to, segment: m.segment, calls: m.rows.length, subject: m.subject, html: m.html, groups: review.groupRows(m) }))
       });
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });

@@ -105,10 +105,9 @@
         </summary>
         <div class="px-3 pb-3 overflow-x-auto">
           <table class="text-left border-collapse mt-1">
-            <thead><tr class="text-[11px] text-slate-700">${["Parameter", "Call ID", "Segment", "QA name"].map(h => `<th class="border border-slate-200 bg-slate-50 px-2 py-1">${h}</th>`).join("")}</tr></thead>
-            <tbody>${m.rows.slice(0, 50).map(r => `<tr class="text-[11px]"><td class="border border-slate-200 px-2 py-1">${esc(r.failedParameters.join(", "))}</td><td class="border border-slate-200 px-2 py-1 font-mono">${esc(r.callId)}</td><td class="border border-slate-200 px-2 py-1">${esc(r.segment)}</td><td class="border border-slate-200 px-2 py-1">${esc(r.qaName)}</td></tr>`).join("")}</tbody>
+            <thead><tr class="text-[11px] text-slate-700">${["Parameter", "Call IDs", "Segment", "QA name"].map(h => `<th class="border border-slate-200 bg-slate-50 px-2 py-1">${h}</th>`).join("")}</tr></thead>
+            <tbody>${m.groups.map(g => `<tr class="text-[11px] align-top"><td class="border border-slate-200 px-2 py-1 font-semibold">${esc(g.parameter)}</td><td class="border border-slate-200 px-2 py-1 font-mono">${g.callIds.map(esc).join("<br>")}</td><td class="border border-slate-200 px-2 py-1">${esc(g.segment)}</td><td class="border border-slate-200 px-2 py-1">${esc(g.qaName)} (${fmt(g.callIds.length)})</td></tr>`).join("")}</tbody>
           </table>
-          ${m.rows.length > 50 ? `<p class="text-[10px] text-slate-500 mt-1">Showing 50 of ${fmt(m.rows.length)} rows here; the email has all of them.</p>` : ""}
         </div>
       </details>`).join("");
 
