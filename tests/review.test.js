@@ -165,3 +165,45 @@ test("segment filter and partial QA mapping allow sending a single mapped segmen
   assert.equal(partial.emails[0].segment, "O3 Male");
   assert.ok(partial.warnings.some(w => w.startsWith("PC Female")));
 });
+
+test("email format template supports custom text, placeholders, per-call agent table, and reset", () => {
+  const tpl = review.saveEmailTemplate({
+    subject: "[AUDIT] {{segment}} - {{calls}} {{calls_word}}",
+    greeting: "Hello QAs,",
+    intro: "Review {{calls}} fails in {{segment}} for {{date}}.",
+    ask: "Finish by {{due_by}}.",
+    note: "Focus on closing script.",
+    showTopParameters: false,
+    showQaSplit: false,
+    tableMode: "per_call",
+    colParameter: "Param",
+    colCallIds: "Call",
+    colSegment: "Team",
+    colAgent: "Advisor",
+    colQaName: "Reviewer",
+    closing: "Regards,\nQA Lead"
+  });
+  assert.equal(tpl.tableMode, "per_call");
+  assert.equal(review.templateSource(), process.env.DATA_DIR ? "saved" : "saved_temporary");
+
+  const draft = review.draftEmail({
+    to: [{ name: "Priya", email: "p@x.com" }],
+    segment: "O3 Male",
+    segmentCode: "O3_MALE_PROBEG",
+    date: "2026-11-29",
+    topParameters: [{ name: "Tone", failPct: 50 }],
+    perQa: [{ name: "Priya", calls: 1 }],
+    rows: [{ callId: "c1", agent: "Rahul", failedParameters: ["Tone"], qaName: "Priya" }]
+  }, { dueBy: "5 PM" });
+  assert.equal(draft.subject, "[AUDIT] O3 Male - 1 call");
+  assert.match(draft.text, /^Hello QAs,/);
+  assert.match(draft.text, /Focus on closing script\./);
+  assert.doesNotMatch(draft.text, /Top parameters by Fail %/);
+  assert.match(draft.text, /Param \| Call \| Team \| Advisor \| Reviewer/);
+  assert.match(draft.text, /Tone \| c1 \| O3 Male \| Rahul \| Priya/);
+  assert.match(draft.text, /Regards,\nQA Lead$/);
+
+  const reset = review.saveEmailTemplate({ reset: true });
+  assert.equal(reset.subject, review.DEFAULT_EMAIL_TEMPLATE.subject);
+  assert.equal(reset.tableMode, "grouped");
+});

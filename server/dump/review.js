@@ -7,7 +7,27 @@ const { CODES } = require("./engine");
 const store = require("../store");
 
 const RECIPIENTS_FILE = "qa_recipients.json";
+const TEMPLATE_FILE = "review_email_template.json";
 const LOG_FILE = "review_send_log.json";
+
+const DEFAULT_EMAIL_TEMPLATE = {
+  subject: "Auto QA fails to review: {{segment}}, {{date}} ({{calls}} {{calls_word}})",
+  greeting: "Hi team,",
+  intro: "Please find below the {{calls}} {{segment}} {{calls_word}} from {{date}} that Auto QA marked Fail on at least one of the {{top_count}} parameters with the highest Fail % that day.",
+  ask: "Each call has a QA name against it. Please pick up the calls with your name, listen to the recording, check the failed parameter(s) and confirm whether the Fail is correct. Please complete the review by {{due_by}}.",
+  note: "",
+  showTopParameters: true,
+  topParametersLabel: "Top parameters by Fail % on {{date}}:",
+  showQaSplit: true,
+  qaSplitLabel: "Calls per QA:",
+  tableMode: "grouped",
+  colParameter: "Parameter",
+  colCallIds: "Call IDs",
+  colSegment: "Segment",
+  colAgent: "Agent",
+  colQaName: "QA name",
+  closing: ""
+};
 
 // group_code -> readable segment name (O3_MALE_PROBEG -> "O3 Male")
 function segmentLabel(code) {
@@ -173,8 +193,64 @@ function computeReview(a, { date, topN = 5, minEvaluated = 10, segment = "", rec
 }
 
 // ---------------------------------------------------------------------------
-// Email content
+// Email format template & custom draft rendering
 // ---------------------------------------------------------------------------
+function validateEmailTemplate(input) {
+  const b = input && typeof input === "object" ? input : {};
+  const str = (k, max, fb) => {
+    if (b[k] === undefined || b[k] === null) return fb;
+    return String(b[k]).replace(/\r\n/g, "\n").slice(0, max);
+  };
+  const tableMode = b.tableMode === "per_call" ? "per_call" : "grouped";
+  return {
+    subject: str("subject", 240, DEFAULT_EMAIL_TEMPLATE.subject).trim() || DEFAULT_EMAIL_TEMPLATE.subject,
+    greeting: str("greeting", 120, DEFAULT_EMAIL_TEMPLATE.greeting).trim(),
+    intro: str("intro", 1200, DEFAULT_EMAIL_TEMPLATE.intro).trim(),
+    ask: str("ask", 1200, DEFAULT_EMAIL_TEMPLATE.ask).trim(),
+    note: str("note", 800, DEFAULT_EMAIL_TEMPLATE.note).trim(),
+    showTopParameters: b.showTopParameters === undefined ? DEFAULT_EMAIL_TEMPLATE.showTopParameters : Boolean(b.showTopParameters),
+    topParametersLabel: str("topParametersLabel", 160, DEFAULT_EMAIL_TEMPLATE.topParametersLabel).trim() || DEFAULT_EMAIL_TEMPLATE.topParametersLabel,
+    showQaSplit: b.showQaSplit === undefined ? DEFAULT_EMAIL_TEMPLATE.showQaSplit : Boolean(b.showQaSplit),
+    qaSplitLabel: str("qaSplitLabel", 160, DEFAULT_EMAIL_TEMPLATE.qaSplitLabel).trim() || DEFAULT_EMAIL_TEMPLATE.qaSplitLabel,
+    tableMode,
+    colParameter: str("colParameter", 60, DEFAULT_EMAIL_TEMPLATE.colParameter).trim() || "Parameter",
+    colCallIds: str("colCallIds", 60, DEFAULT_EMAIL_TEMPLATE.colCallIds).trim() || "Call IDs",
+    colSegment: str("colSegment", 60, DEFAULT_EMAIL_TEMPLATE.colSegment).trim() || "Segment",
+    colAgent: str("colAgent", 60, DEFAULT_EMAIL_TEMPLATE.colAgent).trim() || "Agent",
+    colQaName: str("colQaName", 60, DEFAULT_EMAIL_TEMPLATE.colQaName).trim() || "QA name",
+    closing: str("closing", 240, DEFAULT_EMAIL_TEMPLATE.closing).trim()
+  };
+}
+
+function getEmailTemplate() {
+  const saved = store.readJson(TEMPLATE_FILE, null);
+  if (saved && typeof saved === "object") return validateEmailTemplate(saved);
+  if (process.env.REVIEW_EMAIL_TEMPLATE) {
+    try { return validateEmailTemplate(JSON.parse(process.env.REVIEW_EMAIL_TEMPLATE)); } catch { /* ignore invalid env */ }
+  }
+  return { ...DEFAULT_EMAIL_TEMPLATE };
+}
+
+function templateSource() {
+  const saved = store.readJson(TEMPLATE_FILE, null);
+  if (saved && typeof saved === "object") return store.PERSISTENT ? "saved" : "saved_temporary";
+  return process.env.REVIEW_EMAIL_TEMPLATE ? "env" : "default";
+}
+
+function saveEmailTemplate(input) {
+  if (input && input.reset) {
+    store.remove(TEMPLATE_FILE);
+    return { ...DEFAULT_EMAIL_TEMPLATE };
+  }
+  const clean = validateEmailTemplate(input);
+  store.writeJson(TEMPLATE_FILE, clean);
+  return clean;
+}
+
+function fillPlaceholders(tpl, vars) {
+  return String(tpl || "").replace(/\{\{([a-z0-9_]+)\}\}/gi, (_, k) => (vars[k] !== undefined ? String(vars[k]) : ""));
+}
+
 const escHtml = s => String(s === undefined || s === null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 function prettyDate(iso) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -197,41 +273,116 @@ function groupRows(e) {
   return groups;
 }
 
-function draftEmail(e, { senderName = "", dueBy = "end of day tomorrow" } = {}) {
+function perCallRows(e) {
+  const rows = [];
+  for (const r of (e.rows || [])) {
+    rows.push({
+      parameter: (r.failedParameters || []).join(", "),
+      callIds: [r.callId],
+      segment: e.segment,
+      agent: r.agent || "-",
+      qaName: r.qaName || ""
+    });
+  }
+  return rows;
+}
+
+function draftEmail(e, { senderName = "", dueBy = "end of day tomorrow", template = null, custom = null } = {}) {
+  const tpl = validateEmailTemplate(template || getEmailTemplate());
+  const c = custom && typeof custom === "object" ? custom : {};
   const day = prettyDate(e.date);
   const n = e.rows.length;
-  const subject = `Auto QA fails to review: ${e.segment}, ${day} (${n} call${n === 1 ? "" : "s"})`;
-  const topLine = e.topParameters.map(t => `${t.name} (${t.failPct}%)`).join(", ");
-  const intro = `Please find below the ${n} ${e.segment} call${n === 1 ? "" : "s"} from ${day} that Auto QA marked Fail on at least one of the ${e.topParameters.length} parameters with the highest Fail % that day.`;
-  const ask = `Each call has a QA name against it. Please pick up the calls with your name, listen to the recording, check the failed parameter(s) and confirm whether the Fail is correct. Please complete the review by ${dueBy}.`;
+  const topLine = (e.topParameters || []).map(t => `${t.name} (${t.failPct}%)`).join(", ");
   const split = (e.perQa || []).map(q => `${q.name}: ${q.calls}`).join(", ");
-  const sign = senderName ? `Thanks,\n${senderName}` : "Thanks";
+  const defaultSign = senderName ? `Thanks,\n${senderName}` : "Thanks";
+  const vars = {
+    segment: e.segment,
+    segment_code: e.segmentCode || "",
+    date: day,
+    iso_date: e.date,
+    calls: String(n),
+    calls_word: n === 1 ? "call" : "calls",
+    top_count: String((e.topParameters || []).length),
+    top_parameters: topLine,
+    qa_split: split,
+    due_by: dueBy,
+    sender: senderName || "Traya Auto QA"
+  };
 
-  const text = [
-    "Hi team,", "", intro, "", ask, "",
-    `Top parameters by Fail % on ${day}: ${topLine}.`,
-    split ? `Calls per QA: ${split}.` : "", "",
-    "Parameter | Call IDs | Segment | QA name",
-    ...groupRows(e).map(g => `${g.parameter} | ${g.callIds.join(", ")} | ${g.segment} | ${g.qaName}`), "",
-    sign
-  ].join("\n");
+  const subject = (c.subject !== undefined ? String(c.subject) : fillPlaceholders(tpl.subject, vars)).replace(/[\r\n]+/g, " ").trim();
+  const greeting = (c.greeting !== undefined ? String(c.greeting) : fillPlaceholders(tpl.greeting, vars)).trim();
+  const intro = (c.intro !== undefined ? String(c.intro) : fillPlaceholders(tpl.intro, vars)).trim();
+  const ask = (c.ask !== undefined ? String(c.ask) : fillPlaceholders(tpl.ask, vars)).trim();
+  const note = (c.note !== undefined ? String(c.note) : fillPlaceholders(tpl.note, vars)).trim();
+  const showTopParameters = c.showTopParameters !== undefined ? Boolean(c.showTopParameters) : tpl.showTopParameters;
+  const showQaSplit = c.showQaSplit !== undefined ? Boolean(c.showQaSplit) : tpl.showQaSplit;
+  const topLabel = fillPlaceholders(tpl.topParametersLabel, vars).trim();
+  const splitLabel = fillPlaceholders(tpl.qaSplitLabel, vars).trim();
+  const tableMode = c.tableMode === "per_call" ? "per_call" : c.tableMode === "grouped" ? "grouped" : tpl.tableMode;
+  const rawClosing = c.closing !== undefined ? String(c.closing) : (tpl.closing ? fillPlaceholders(tpl.closing, vars) : defaultSign);
+  const sign = rawClosing.trim() || defaultSign;
+
+  const isPerCall = tableMode === "per_call";
+  const tableRows = isPerCall ? perCallRows(e) : groupRows(e);
+  const headers = isPerCall
+    ? [tpl.colParameter, tpl.colCallIds, tpl.colSegment, tpl.colAgent, tpl.colQaName]
+    : [tpl.colParameter, tpl.colCallIds, tpl.colSegment, tpl.colQaName];
+
+  const textLines = [];
+  if (greeting) textLines.push(greeting, "");
+  if (intro) textLines.push(intro, "");
+  if (ask) textLines.push(ask, "");
+  if (note) textLines.push(note, "");
+  if (showTopParameters && topLine) textLines.push(`${topLabel} ${topLine}.`);
+  if (showQaSplit && split) textLines.push(`${splitLabel} ${split}.`);
+  if ((showTopParameters && topLine) || (showQaSplit && split)) textLines.push("");
+  textLines.push(headers.join(" | "));
+  for (const g of tableRows) {
+    textLines.push(
+      isPerCall
+        ? `${g.parameter} | ${g.callIds.join(", ")} | ${g.segment} | ${g.agent} | ${g.qaName}`
+        : `${g.parameter} | ${g.callIds.join(", ")} | ${g.segment} | ${g.qaName}`
+    );
+  }
+  textLines.push("", sign);
+  const text = textLines.join("\n");
 
   const th = "padding:8px 10px;border:1px solid #d0d5dd;background:#f2f4f7;text-align:left;font-size:13px;";
   const td = "padding:7px 10px;border:1px solid #d0d5dd;font-size:13px;vertical-align:top;";
+  const nlHtml = s => escHtml(s).replace(/\r?\n/g, "<br>");
+  const bodyRowsHtml = tableRows.map(g =>
+    isPerCall
+      ? `<tr><td style="${td}font-weight:bold;">${escHtml(g.parameter)}</td><td style="${td}font-family:Consolas,Menlo,monospace;font-size:12px;">${g.callIds.map(escHtml).join("<br>")}</td><td style="${td}">${escHtml(g.segment)}</td><td style="${td}">${escHtml(g.agent)}</td><td style="${td}">${escHtml(g.qaName)}</td></tr>`
+      : `<tr><td style="${td}font-weight:bold;">${escHtml(g.parameter)}</td><td style="${td}font-family:Consolas,Menlo,monospace;font-size:12px;">${g.callIds.map(escHtml).join("<br>")}</td><td style="${td}">${escHtml(g.segment)}</td><td style="${td}">${escHtml(g.qaName)}</td></tr>`
+  ).join("\n");
+
   const html = `<!DOCTYPE html><html><body style="margin:0;padding:16px;font-family:Arial,Helvetica,sans-serif;color:#101828;font-size:14px;line-height:1.5;">
-<p>Hi team,</p>
-<p>${escHtml(intro)}</p>
-<p>${escHtml(ask)}</p>
-<p><strong>Top parameters by Fail % on ${escHtml(day)}:</strong> ${escHtml(topLine)}.</p>
-${split ? `<p><strong>Calls per QA:</strong> ${escHtml(split)}.</p>` : ""}
+${greeting ? `<p>${nlHtml(greeting)}</p>` : ""}
+${intro ? `<p>${nlHtml(intro)}</p>` : ""}
+${ask ? `<p>${nlHtml(ask)}</p>` : ""}
+${note ? `<p style="background:#f8fafc;border-left:3px solid #cbd5e1;padding:8px 12px;">${nlHtml(note)}</p>` : ""}
+${showTopParameters && topLine ? `<p><strong>${escHtml(topLabel)}</strong> ${escHtml(topLine)}.</p>` : ""}
+${showQaSplit && split ? `<p><strong>${escHtml(splitLabel)}</strong> ${escHtml(split)}.</p>` : ""}
 <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:8px 0 12px;">
-<thead><tr><th style="${th}">Parameter</th><th style="${th}">Call IDs</th><th style="${th}">Segment</th><th style="${th}">QA name</th></tr></thead>
+<thead><tr>${headers.map(h => `<th style="${th}">${escHtml(h)}</th>`).join("")}</tr></thead>
 <tbody>
-${groupRows(e).map(g => `<tr><td style="${td}font-weight:bold;">${escHtml(g.parameter)}</td><td style="${td}font-family:Consolas,Menlo,monospace;font-size:12px;">${g.callIds.map(escHtml).join("<br>")}</td><td style="${td}">${escHtml(g.segment)}</td><td style="${td}">${escHtml(g.qaName)}</td></tr>`).join("\n")}
+${bodyRowsHtml}
 </tbody></table>
-<p>${senderName ? `Thanks,<br>${escHtml(senderName)}` : "Thanks"}</p>
+<p>${nlHtml(sign)}</p>
 </body></html>`;
-  return { subject, text, html };
+
+  return {
+    subject,
+    text,
+    html,
+    draftFields: {
+      subject, greeting, intro, ask, note,
+      showTopParameters, showQaSplit,
+      topParametersLine: topLine ? `${topLabel} ${topLine}.` : "",
+      qaSplitLine: split ? `${splitLabel} ${split}.` : "",
+      tableMode, headers, rows: tableRows, closing: sign
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -250,4 +401,6 @@ function alreadySent(segmentCode, date) {
 }
 
 module.exports = {
-  groupRows, parseRecipientLines, recipientsSource, segmentLabel, getRecipients, saveRecipients, validateRecipients, availableDays, availableSegments, computeReview, draftEmail, readLog, appendLog, alreadySent, prettyDate };
+  DEFAULT_EMAIL_TEMPLATE, getEmailTemplate, templateSource, validateEmailTemplate, saveEmailTemplate,
+  groupRows, perCallRows, parseRecipientLines, recipientsSource, segmentLabel, getRecipients, saveRecipients, validateRecipients, availableDays, availableSegments, computeReview, draftEmail, readLog, appendLog, alreadySent, prettyDate
+};

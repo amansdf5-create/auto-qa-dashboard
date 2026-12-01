@@ -385,3 +385,42 @@ test("single-segment send keeps preview alive for remaining segments and allows 
     for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
   }
 });
+
+test("email template customization and per-email draft override before sending", async () => {
+  const { cookie } = await login("admin-password-456");
+  const csv = [
+    "evaluation_id,call_id,agent_name,group_code,evaluated_at,qa_score,is_critical_fail,Tone",
+    ...[1, 2].map(i => `e${i},c-o3-${i},AgentX,O3_MALE_PROBEG,2026-12-01,50,false,${i === 1 ? "0.00 / 0P / 1F / 0NA" : "2.00 / 1P / 0F / 0NA"}`)
+  ].join("\n");
+  await call("POST", "/api/review/recipients", { cookie, body: { recipients: [{ name: "Priya", email: "priya@example.com", segments: ["O3 Male"] }] } });
+  const up = await uploadDump(cookie, csv, "tpl.csv");
+
+  const savedTpl = await call("POST", "/api/review/template", { cookie, body: { template: { subject: "Custom {{segment}} ({{calls}})", greeting: "Hey team," } } });
+  assert.equal(savedTpl.status, 200);
+  assert.equal(savedTpl.body.template.greeting, "Hey team,");
+
+  const smtp = await startFakeSmtp({ password: "app-pass" });
+  Object.assign(process.env, { MAIL_FROM: "sender@traya.health", MAIL_TRANSPORT: "smtp", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_USER: "sender@traya.health", SMTP_PASS: "app-pass" });
+  try {
+    const pv = await call("POST", `/api/dump/${up.body.id}/review/preview`, { cookie, body: { date: "2026-12-01", minEvaluated: 1 } });
+    assert.equal(pv.body.emails[0].subject, "Custom O3 Male (1)");
+    assert.equal(pv.body.emails[0].draftFields.greeting, "Hey team,");
+
+    // Per-email override right before send
+    const edited = await call("POST", `/api/review/preview/${pv.body.previewId}/email`, {
+      cookie,
+      body: { segmentCode: "O3_MALE_PROBEG", subject: "Final Subject Override", note: "Priority check", tableMode: "per_call" }
+    });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.email.subject, "Final Subject Override");
+    assert.equal(edited.body.email.draftFields.tableMode, "per_call");
+
+    const sent = await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId, segmentCodes: ["O3_MALE_PROBEG"] } });
+    assert.equal(sent.status, 200);
+    assert.match(smtp.messages[0].data, /Subject: Final Subject Override/);
+  } finally {
+    smtp.close();
+    for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
+    await call("POST", "/api/review/template", { cookie, body: { reset: true } });
+  }
+});

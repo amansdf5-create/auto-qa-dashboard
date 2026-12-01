@@ -14,5 +14,6 @@ npm-debug.log*
 .env
 .env.local
 server/qa_recipients.json
+server/review_email_template.json
 server/review_send_log.json
 server/gmail_oauth_token.json

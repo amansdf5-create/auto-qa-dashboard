@@ -1,15 +1,21 @@
 // Daily fail review emails (admins only). Dedicated sidebar tab (#view-review) below Parameter Summary.
 // Uses esc(), api(), apiWrite() and showToast() from app.js. All file-derived text is escaped.
 (function () {
+  const LS_QA_KEY = "traya_review_qa_recipients_v1";
+  const LS_TPL_KEY = "traya_review_email_template_v1";
+
   const R = {
     dumpId: null,
     upload: null,
     preview: null,
     previewSeg: "",          // "" = All, "__ready__" = Ready only, or segmentCode
     confirmAll: false,
-    confirmTimers: {},
     activeDraftCode: null,
+    draftEditMode: false,
     recipients: [],
+    template: null,
+    templateDefaults: null,
+    templateSource: "default",
     segmentsMeta: []
   };
   const $ = id => document.getElementById(id);
@@ -17,6 +23,13 @@
   const fmt = n => Number(n || 0).toLocaleString("en-IN");
   const normSeg = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const codeKey = m => String(m.segmentCode || m.segment || "");
+
+  function readLS(key) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; }
+  }
+  function writeLS(key, val) {
+    try { if (val === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(val)); } catch { /* quota */ }
+  }
 
   function segOptionLabel(s) {
     if (!s) return "";
@@ -53,6 +66,7 @@
     if (isAdmin()) {
       loadStatus();
       loadRecipients();
+      loadTemplate();
     }
     if (window.lucide) window.lucide.createIcons();
   }
@@ -93,6 +107,7 @@
     }
     loadStatus();
     loadRecipients();
+    loadTemplate();
   }
 
   async function loadStatus() {
@@ -124,15 +139,44 @@
   async function loadRecipients() {
     const res = await api("/api/review/recipients");
     if (!res.ok) return;
-    const body = await res.json();
+    let body = await res.json();
+    // Auto-restore QA mapping from browser backup if free Render host restarted with empty storage
+    if (body.source === "none" && (!body.recipients || !body.recipients.length)) {
+      const backup = readLS(LS_QA_KEY);
+      if (Array.isArray(backup) && backup.length) {
+        const restoreRes = await apiWrite("/api/review/recipients", { body: JSON.stringify({ recipients: backup }) });
+        if (restoreRes.ok) {
+          body = await restoreRes.json();
+          if (window.showToast) showToast(`Restored ${body.recipients.length} QA mapping(s) from browser backup`);
+        }
+      }
+    }
     R.recipients = body.recipients || [];
     R.source = body.source;
+    if (R.recipients.length) writeLS(LS_QA_KEY, R.recipients);
     const badge = $("review-qa-count");
     if (badge) badge.innerText = `(${R.recipients.length})`;
   }
+
+  async function loadTemplate() {
+    const res = await api("/api/review/template");
+    if (!res.ok) return;
+    let body = await res.json();
+    if (body.source === "default") {
+      const backup = readLS(LS_TPL_KEY);
+      if (backup && typeof backup === "object") {
+        const restoreRes = await apiWrite("/api/review/template", { body: JSON.stringify({ template: backup }) });
+        if (restoreRes.ok) body = await restoreRes.json();
+      }
+    }
+    R.template = body.template;
+    R.templateDefaults = body.defaults;
+    R.templateSource = body.source;
+  }
+
   const SOURCE_NOTE = {
-    env: "Loaded from the QA_RECIPIENTS setting on the server. Saving here overrides it until the server restarts.",
-    saved_temporary: "This host has no persistent disk, so the mapping is lost on restart. To keep it, copy the text under \"Paste a list instead\" into the QA_RECIPIENTS setting on Render.",
+    env: "Loaded from QA_RECIPIENTS on Render. Saving here updates this session until restart.",
+    saved_temporary: "Saved on server & backed up in this browser (auto-restores on restart). Click Copy for Render to paste into QA_RECIPIENTS on Render so all team browsers share it.",
     saved: "", none: ""
   };
 
@@ -185,45 +229,48 @@
   }
 
   function formatEmailTable(m) {
+    const df = m.draftFields || {};
+    const headers = df.headers || ["Parameter", "Call IDs", "Segment", "QA name"];
+    const rows = df.rows || m.groups || [];
+    const isPerCall = df.tableMode === "per_call";
     return `
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse text-[11px]">
           <thead>
             <tr class="text-slate-700">
-              ${["Parameter", "Call IDs", "Segment", "QA name"].map(h => `<th class="border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold">${h}</th>`).join("")}
+              ${headers.map(h => `<th class="border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold">${esc(h)}</th>`).join("")}
             </tr>
           </thead>
           <tbody>
-            ${m.groups.map(g => `
+            ${rows.map(g => `
               <tr class="align-top bg-white">
                 <td class="border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-900">${esc(g.parameter)}</td>
-                <td class="border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800">${g.callIds.map(esc).join("<br>")}</td>
+                <td class="border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800">${(g.callIds || []).map(esc).join("<br>")}</td>
                 <td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">${esc(g.segment)}</td>
-                <td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">${esc(g.qaName)} (${fmt(g.callIds.length)})</td>
+                ${isPerCall ? `<td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">${esc(g.agent || "-")}</td>` : ""}
+                <td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">${esc(g.qaName)}${!isPerCall && g.callIds ? ` (${fmt(g.callIds.length)})` : ""}</td>
               </tr>`).join("")}
           </tbody>
         </table>
       </div>`;
   }
 
+  const nlHtml = s => esc(s).replace(/\r?\n/g, "<br>");
+
   function renderDraftDocument(m, fromAddr) {
-    if (m.html) {
-      const topLine = (m.topParameters || []).map(t => `${t.name} (${t.failPct}%)`).join(", ");
-      const splitLine = (m.perQa || []).map(q => `${q.name}: ${q.calls}`).join(", ");
-      const dueBy = ($("review-due") && $("review-due").value.trim()) || "end of day tomorrow";
-      const dayParts = String(m.date || "").split("-");
-      const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-      const pretty = dayParts.length === 3 ? `${Number(dayParts[2])} ${months[Number(dayParts[1]) - 1]} ${dayParts[0]}` : m.date;
+    const df = m.draftFields;
+    if (df) {
       return `
         <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs text-slate-800 leading-relaxed">
-          ${fromAddr ? `<div class="text-[11px] text-slate-500 border-b border-slate-100 pb-2"><strong>From:</strong> ${esc(fromAddr)}<br><strong>To:</strong> ${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}<br><strong>Subject:</strong> ${esc(m.subject)}</div>` : ""}
-          <p>Hi team,</p>
-          <p>Please find below the ${fmt(m.calls)} ${esc(m.segment)} call${m.calls === 1 ? "" : "s"} from ${esc(pretty)} that Auto QA marked Fail on at least one of the ${(m.topParameters || []).length} parameters with the highest Fail % that day.</p>
-          <p>Each call has a QA name against it. Please pick up the calls with your name, listen to the recording, check the failed parameter(s) and confirm whether the Fail is correct. Please complete the review by <strong>${esc(dueBy)}</strong>.</p>
-          ${topLine ? `<p><strong>Top parameters by Fail % on ${esc(pretty)}:</strong> ${esc(topLine)}.</p>` : ""}
-          ${splitLine ? `<p><strong>Calls per QA:</strong> ${esc(splitLine)}.</p>` : ""}
+          ${fromAddr ? `<div class="text-[11px] text-slate-500 border-b border-slate-100 pb-2"><strong>From:</strong> ${esc(fromAddr)}<br><strong>To:</strong> ${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}<br><strong>Subject:</strong> ${esc(m.subject)}</div>` : `<div class="text-[11px] text-slate-500 border-b border-slate-100 pb-2"><strong>Subject:</strong> ${esc(m.subject)}</div>`}
+          ${df.greeting ? `<p>${nlHtml(df.greeting)}</p>` : ""}
+          ${df.intro ? `<p>${nlHtml(df.intro)}</p>` : ""}
+          ${df.ask ? `<p>${nlHtml(df.ask)}</p>` : ""}
+          ${df.note ? `<p class="bg-slate-50 border-l-2 border-indigo-400 px-3 py-2 text-slate-700">${nlHtml(df.note)}</p>` : ""}
+          ${df.showTopParameters && df.topParametersLine ? `<p><strong>${esc(df.topParametersLine)}</strong></p>` : ""}
+          ${df.showQaSplit && df.qaSplitLine ? `<p><strong>${esc(df.qaSplitLine)}</strong></p>` : ""}
           ${formatEmailTable(m)}
-          <p class="pt-1">Thanks</p>
+          ${df.closing ? `<p class="pt-1">${nlHtml(df.closing)}</p>` : ""}
         </div>`;
     }
     return formatEmailTable(m);
@@ -231,7 +278,8 @@
 
   function uniqueCallIds(m) {
     const ids = new Set();
-    for (const g of (m.groups || [])) for (const id of (g.callIds || [])) ids.add(id);
+    const rows = (m.draftFields && m.draftFields.rows) || m.groups || [];
+    for (const g of rows) for (const id of (g.callIds || [])) ids.add(id);
     return [...ids];
   }
 
@@ -249,11 +297,13 @@
     const visUnsent = visEmails.filter(m => !m.sent);
     const totalVisCalls = visEmails.reduce((s, m) => s + m.calls, 0);
 
-    // Compact summary banner (partial mapping allowed cleanly!)
     const statusBanner = readyCount > 0
       ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 flex flex-wrap items-center justify-between gap-2">
            <div><strong>${readyCount} segment email${readyCount === 1 ? "" : "s"} ready to send</strong> (${fmt(p.emails.reduce((s, m) => s + m.calls, 0))} calls)${unmappedCount ? ` · <span class="text-emerald-800">${unmappedCount} unmapped segment(s) skipped automatically (not required)</span>` : ""}.</div>
-           ${!p.mail.ready ? `<div class="text-amber-800 font-semibold">${p.mail.transport === "gmail_oauth" ? `Connect Gmail above to send` : `Configure server mail settings to send`}</div>` : ""}
+           <div class="flex items-center gap-2">
+             <button onclick="ReviewMailer.openTemplateEditor()" class="underline font-semibold text-emerald-900 hover:text-emerald-700">Edit email format</button>
+             ${!p.mail.ready ? `<span class="text-amber-800 font-semibold">${p.mail.transport === "gmail_oauth" ? `Connect Gmail above to send` : `Configure server mail settings to send`}</span>` : ""}
+           </div>
          </div>`
       : `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
            <div>No mapped segment has failed calls ready to email yet. Add at least 1 QA for any single segment — remaining unmapped segments will be skipped.</div>
@@ -304,7 +354,7 @@
       const badge = m && m.sent
         ? `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">Sent ✓</span>`
         : m
-          ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold">Ready</span>`
+          ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold">${m.custom ? "Edited · Ready" : "Ready"}</span>`
           : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">Skipped (no QA)</span>`;
       const actions = m
         ? `<div class="flex flex-wrap items-center gap-1.5">
@@ -335,6 +385,7 @@
           <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
             <span class="font-bold text-slate-900">${esc(m.segment)}</span>
             ${m.sent ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Sent ✓</span>` : ""}
+            ${m.custom ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">Custom draft</span>` : ""}
             <span class="text-slate-500 break-all">to ${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}</span>
             <span class="text-slate-700">${esc(m.subject)}</span>
           </div>
@@ -410,7 +461,6 @@
     executeSend(segmentCodes, true, null, targetId);
   }
 
-  // Two-click bulk / filtered send
   async function send(force = false) {
     const p = R.preview;
     if (!p) return;
@@ -421,16 +471,13 @@
       R.confirmAll = true;
       btn.querySelector("span").innerText = `Confirm: send ${targets.length} email(s)`;
       btn.classList.replace("bg-emerald-600", "bg-rose-600");
-      setTimeout(() => {
-        if (R.confirmAll && btn.isConnected) { R.confirmAll = false; renderPreview(); }
-      }, 8000);
+      setTimeout(() => { if (R.confirmAll && btn.isConnected) { R.confirmAll = false; renderPreview(); } }, 8000);
       return;
     }
     R.confirmAll = false;
     await executeSend(targets.map(codeKey), force, btn, "review-send-result");
   }
 
-  // Two-click single-segment send
   async function sendOne(segmentCode, btn) {
     const p = R.preview;
     if (!p) return;
@@ -439,16 +486,10 @@
     const force = Boolean(m.sent);
     if (btn && btn.dataset.armed !== "1") {
       btn.dataset.armed = "1";
-      btn.dataset.prev = btn.innerText;
       btn.innerText = force ? "Confirm resend" : "Confirm send";
       btn.classList.remove("bg-emerald-600", "bg-slate-100", "bg-slate-200");
       btn.classList.add("bg-rose-600", "text-white");
-      setTimeout(() => {
-        if (btn.isConnected && btn.dataset.armed === "1") {
-          btn.dataset.armed = "";
-          renderPreview();
-        }
-      }, 8000);
+      setTimeout(() => { if (btn.isConnected && btn.dataset.armed === "1") { btn.dataset.armed = ""; renderPreview(); } }, 8000);
       return;
     }
     if (btn) btn.dataset.armed = "";
@@ -456,7 +497,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Full Email Draft & Call IDs Preview Modal
+  // Full Email Draft & Call IDs Preview Modal (+ inline Draft Edit)
   // ---------------------------------------------------------------------------
   function renderDraftModalBody() {
     const p = R.preview, code = R.activeDraftCode;
@@ -464,20 +505,54 @@
     const m = p.emails.find(x => codeKey(x) === code);
     if (!m) return;
     const ids = uniqueCallIds(m);
+    const df = m.draftFields || {};
     $("draft-modal-title").innerText = `Email Draft Preview — ${m.segment}`;
     const badge = $("draft-modal-badge");
     badge.className = `px-2 py-0.5 rounded-md text-[10px] font-bold ${m.sent ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"}`;
-    badge.innerText = m.sent ? "Sent ✓" : "Ready to send";
+    badge.innerText = m.sent ? "Sent ✓" : m.custom ? "Edited · Ready" : "Ready to send";
     $("draft-modal-meta").innerHTML = `To: <strong>${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}</strong> · ${fmt(m.calls)} call(s) (${fmt(ids.length)} unique Call IDs)`;
+    const editToggle = $("draft-modal-edit-toggle");
+    if (editToggle) editToggle.innerText = R.draftEditMode ? "Back to preview" : "Edit this draft";
 
-    $("draft-modal-body").innerHTML = `
-      <div class="bg-white border border-[#EAECF0] rounded-xl p-3">
-        <div class="flex items-center justify-between mb-1.5">
-          <span class="text-[11px] font-bold text-slate-700">Call IDs included in this email (${fmt(ids.length)})</span>
+    if (R.draftEditMode) {
+      $("draft-modal-body").innerHTML = `
+        <div class="bg-white border border-[#EAECF0] rounded-xl p-4 space-y-3 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <span class="font-bold text-slate-800">Editing draft for ${esc(m.segment)} (only affects this email)</span>
+            ${m.custom ? `<button onclick="ReviewMailer.resetDraftEdit()" class="text-[11px] text-rose-700 hover:underline font-semibold">Reset to format default</button>` : ""}
+          </div>
+          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Subject</label><input id="de-subject" type="text" maxlength="240" value="${esc(df.subject || m.subject)}" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Greeting</label><input id="de-greeting" type="text" maxlength="120" value="${esc(df.greeting || "")}" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></div>
+            <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Table layout</label>
+              <select id="de-table-mode" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg bg-white">
+                <option value="grouped" ${df.tableMode !== "per_call" ? "selected" : ""}>Grouped by Parameter &amp; QA</option>
+                <option value="per_call" ${df.tableMode === "per_call" ? "selected" : ""}>One row per Call (with Agent)</option>
+              </select></div>
+          </div>
+          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Opening paragraph</label><textarea id="de-intro" rows="2" maxlength="1200" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.intro || "")}</textarea></div>
+          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Instructions / Ask</label><textarea id="de-ask" rows="2" maxlength="1200" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.ask || "")}</textarea></div>
+          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Additional highlighted note (optional)</label><textarea id="de-note" rows="2" maxlength="800" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.note || "")}</textarea></div>
+          <div class="flex flex-wrap gap-4">
+            <label class="flex items-center gap-2 font-semibold text-slate-700"><input id="de-show-top" type="checkbox" ${df.showTopParameters !== false ? "checked" : ""}> Include Top Parameters summary</label>
+            <label class="flex items-center gap-2 font-semibold text-slate-700"><input id="de-show-split" type="checkbox" ${df.showQaSplit !== false ? "checked" : ""}> Include Calls per QA split</label>
+          </div>
+          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Closing &amp; Signature</label><textarea id="de-closing" rows="2" maxlength="240" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.closing || "")}</textarea></div>
+          <div class="flex justify-end gap-2 pt-1">
+            <button onclick="ReviewMailer.toggleDraftEdit()" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold">Cancel</button>
+            <button onclick="ReviewMailer.saveDraftEdit()" class="px-4 py-1.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold">Apply changes to preview</button>
+          </div>
+        </div>`;
+    } else {
+      $("draft-modal-body").innerHTML = `
+        <div class="bg-white border border-[#EAECF0] rounded-xl p-3">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-bold text-slate-700">Call IDs included in this email (${fmt(ids.length)})</span>
+          </div>
+          <div class="font-mono text-[11px] text-slate-700 max-h-24 overflow-y-auto bg-slate-50 border border-slate-100 rounded-lg p-2 break-all">${ids.map(esc).join(", ") || "None"}</div>
         </div>
-        <div class="font-mono text-[11px] text-slate-700 max-h-24 overflow-y-auto bg-slate-50 border border-slate-100 rounded-lg p-2 break-all">${ids.map(esc).join(", ") || "None"}</div>
-      </div>
-      ${renderDraftDocument(m, p.mail.from)}`;
+        ${renderDraftDocument(m, p.mail.from)}`;
+    }
 
     const sendBtn = $("draft-modal-send-btn");
     if (sendBtn) {
@@ -491,6 +566,7 @@
 
   function openDraft(segmentCode) {
     R.activeDraftCode = segmentCode;
+    R.draftEditMode = false;
     $("draft-modal-status").innerHTML = "";
     renderDraftModalBody();
     $("review-draft-modal").classList.remove("hidden");
@@ -498,7 +574,53 @@
 
   function closeDraft() {
     R.activeDraftCode = null;
+    R.draftEditMode = false;
     $("review-draft-modal").classList.add("hidden");
+  }
+
+  function toggleDraftEdit() {
+    R.draftEditMode = !R.draftEditMode;
+    renderDraftModalBody();
+  }
+
+  async function saveDraftEdit() {
+    const p = R.preview, code = R.activeDraftCode;
+    if (!p || !code) return;
+    const payload = {
+      segmentCode: code,
+      subject: $("de-subject").value,
+      greeting: $("de-greeting").value,
+      intro: $("de-intro").value,
+      ask: $("de-ask").value,
+      note: $("de-note").value,
+      closing: $("de-closing").value,
+      showTopParameters: $("de-show-top").checked,
+      showQaSplit: $("de-show-split").checked,
+      tableMode: $("de-table-mode").value
+    };
+    const res = await apiWrite(`/api/review/preview/${encodeURIComponent(p.previewId)}/email`, { body: JSON.stringify(payload) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { $("draft-modal-status").innerHTML = `<span class="text-rose-600">${esc(body.error || "Could not update draft")}</span>`; return; }
+    const idx = p.emails.findIndex(x => codeKey(x) === code);
+    if (idx >= 0) p.emails[idx] = body.email;
+    R.draftEditMode = false;
+    renderDraftModalBody();
+    renderPreview();
+    $("draft-modal-status").innerHTML = `<span class="text-emerald-700 font-semibold">Updated draft for ${esc(body.email.segment)}.</span>`;
+  }
+
+  async function resetDraftEdit() {
+    const p = R.preview, code = R.activeDraftCode;
+    if (!p || !code) return;
+    const res = await apiWrite(`/api/review/preview/${encodeURIComponent(p.previewId)}/email`, { body: JSON.stringify({ segmentCode: code, reset: true }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return;
+    const idx = p.emails.findIndex(x => codeKey(x) === code);
+    if (idx >= 0) p.emails[idx] = body.email;
+    R.draftEditMode = false;
+    renderDraftModalBody();
+    renderPreview();
+    $("draft-modal-status").innerHTML = `<span class="text-slate-600">Reset to format template default.</span>`;
   }
 
   async function copyDraftCallIds() {
@@ -530,6 +652,101 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Reusable Email Format Template Editor (#review-template-modal)
+  // ---------------------------------------------------------------------------
+  function setTplMsg(text, tone) {
+    const el = $("tpl-msg");
+    if (!el) return;
+    el.className = `text-[11px] min-h-[16px] flex-1 ${tone === "error" ? "text-rose-600" : tone === "ok" ? "text-emerald-700" : "text-amber-700"}`;
+    el.innerText = text || "";
+  }
+
+  function fillTemplateForm(t) {
+    if (!t) return;
+    $("tpl-subject").value = t.subject || "";
+    $("tpl-greeting").value = t.greeting || "";
+    $("tpl-table-mode").value = t.tableMode === "per_call" ? "per_call" : "grouped";
+    $("tpl-intro").value = t.intro || "";
+    $("tpl-ask").value = t.ask || "";
+    $("tpl-note").value = t.note || "";
+    $("tpl-show-top").checked = t.showTopParameters !== false;
+    $("tpl-top-label").value = t.topParametersLabel || "";
+    $("tpl-show-split").checked = t.showQaSplit !== false;
+    $("tpl-split-label").value = t.qaSplitLabel || "";
+    $("tpl-col-param").value = t.colParameter || "Parameter";
+    $("tpl-col-calls").value = t.colCallIds || "Call IDs";
+    $("tpl-col-seg").value = t.colSegment || "Segment";
+    $("tpl-col-agent").value = t.colAgent || "Agent";
+    $("tpl-col-qa").value = t.colQaName || "QA name";
+    $("tpl-closing").value = t.closing || "";
+  }
+
+  function readTemplateForm() {
+    return {
+      subject: $("tpl-subject").value,
+      greeting: $("tpl-greeting").value,
+      tableMode: $("tpl-table-mode").value,
+      intro: $("tpl-intro").value,
+      ask: $("tpl-ask").value,
+      note: $("tpl-note").value,
+      showTopParameters: $("tpl-show-top").checked,
+      topParametersLabel: $("tpl-top-label").value,
+      showQaSplit: $("tpl-show-split").checked,
+      qaSplitLabel: $("tpl-split-label").value,
+      colParameter: $("tpl-col-param").value,
+      colCallIds: $("tpl-col-calls").value,
+      colSegment: $("tpl-col-seg").value,
+      colAgent: $("tpl-col-agent").value,
+      colQaName: $("tpl-col-qa").value,
+      closing: $("tpl-closing").value
+    };
+  }
+
+  async function openTemplateEditor() {
+    await loadTemplate();
+    fillTemplateForm(R.template || R.templateDefaults);
+    setTplMsg(R.templateSource === "saved_temporary" ? "Backed up in browser & server (use Copy for Render for team-wide persistence across restarts)." : "", "warn");
+    $("review-template-modal").classList.remove("hidden");
+  }
+
+  function closeTemplateEditor() { $("review-template-modal").classList.add("hidden"); }
+
+  async function saveTemplateEditor() {
+    const tpl = readTemplateForm();
+    const res = await apiWrite("/api/review/template", { body: JSON.stringify({ template: tpl }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return setTplMsg(body.error || "Could not save format", "error");
+    R.template = body.template;
+    R.templateSource = body.source;
+    writeLS(LS_TPL_KEY, R.template);
+    setTplMsg("Saved email format & backed up in browser.", "ok");
+    if (R.preview) await preview();
+    setTimeout(closeTemplateEditor, 700);
+  }
+
+  async function resetTemplateEditor() {
+    const res = await apiWrite("/api/review/template", { body: JSON.stringify({ reset: true }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return;
+    R.template = body.template;
+    R.templateSource = body.source;
+    writeLS(LS_TPL_KEY, null);
+    fillTemplateForm(R.template);
+    setTplMsg("Reset to default format.", "ok");
+    if (R.preview) await preview();
+  }
+
+  async function copyTemplateEnv() {
+    const json = JSON.stringify(readTemplateForm());
+    try {
+      await navigator.clipboard.writeText(json);
+      setTplMsg("Copied REVIEW_EMAIL_TEMPLATE JSON — paste into Render Environment to persist across restarts.", "ok");
+    } catch {
+      setTplMsg(json, "warn");
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // QA list editor (QA mapping by segment)
   // ---------------------------------------------------------------------------
   const DEFAULT_SEGMENTS = ["PC Male", "PC Female", "O1 Male", "O1 Female", "O2 Male", "O2 Female", "O3 Male", "O3 Female", "O4 Male", "O4 Female", "O5 Male", "O5 Female", "Presales Male", "Presales Female"];
@@ -552,6 +769,19 @@
     });
   }
 
+  function collectRecipientsFromMap() {
+    readInputs();
+    const byEmail = new Map();
+    for (const m of MAP) for (const q of m.qas) {
+      if (!q.name && !q.email) continue;
+      if (!q.name || !q.email) throw new Error(`${m.segment}: every QA needs both a name and an email.`);
+      const k = q.email.toLowerCase();
+      if (!byEmail.has(k)) byEmail.set(k, { name: q.name, email: q.email, segments: [] });
+      if (!byEmail.get(k).segments.includes(m.segment)) byEmail.get(k).segments.push(m.segment);
+    }
+    return [...byEmail.values()];
+  }
+
   function renderMap() {
     const input = "px-2 py-1 border border-[#EAECF0] rounded-md text-xs w-full";
     $("qa-map-segments").innerHTML = MAP.map((m, i) => `
@@ -571,7 +801,7 @@
 
   function setMsg(text, tone) {
     const msg = $("qa-list-msg");
-    msg.className = `text-[11px] min-h-[16px] ${tone === "error" ? "text-rose-600" : tone === "ok" ? "text-emerald-700" : "text-amber-700"}`;
+    msg.className = `text-[11px] min-h-[16px] flex-1 min-w-[200px] ${tone === "error" ? "text-rose-600" : tone === "ok" ? "text-emerald-700" : "text-amber-700"}`;
     msg.innerText = text || "";
   }
 
@@ -615,21 +845,28 @@
     setMsg("Pasted list applied below. Click Save mapping to keep it.", "warn");
   }
 
-  async function saveQaList() {
-    readInputs();
-    const byEmail = new Map();
-    for (const m of MAP) for (const q of m.qas) {
-      if (!q.name && !q.email) continue;
-      if (!q.name || !q.email) return setMsg(`${m.segment}: every QA needs both a name and an email.`, "error");
-      const k = q.email.toLowerCase();
-      if (!byEmail.has(k)) byEmail.set(k, { name: q.name, email: q.email, segments: [] });
-      if (!byEmail.get(k).segments.includes(m.segment)) byEmail.get(k).segments.push(m.segment);
+  async function copyQaEnv() {
+    let list;
+    try { list = collectRecipientsFromMap(); } catch (err) { return setMsg(err.message, "error"); }
+    const envVal = list.map(q => `${q.name}, ${q.email}, ${q.segments.join("; ")}`).join(" | ");
+    try {
+      await navigator.clipboard.writeText(envVal);
+      setMsg("Copied QA_RECIPIENTS value — paste into Render -> Environment -> QA_RECIPIENTS so it persists for all users.", "ok");
+    } catch {
+      $("qa-list-text").value = envVal;
+      setMsg("Generated QA_RECIPIENTS value in the box above — copy and paste into Render Environment.", "warn");
     }
-    const res = await apiWrite("/api/review/recipients", { body: JSON.stringify({ recipients: [...byEmail.values()] }) });
+  }
+
+  async function saveQaList() {
+    let list;
+    try { list = collectRecipientsFromMap(); } catch (err) { return setMsg(err.message, "error"); }
+    const res = await apiWrite("/api/review/recipients", { body: JSON.stringify({ recipients: list }) });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return setMsg(body.error || "Could not save", "error");
     R.recipients = body.recipients;
     R.source = body.source;
+    writeLS(LS_QA_KEY, R.recipients.length ? R.recipients : null);
     $("qa-list-text").value = R.recipients.map(q => `${q.name}, ${q.email}, ${q.segments.join("; ")}`).join("\n");
     const c = $("review-qa-count"); if (c) c.innerText = `(${R.recipients.length})`;
     setMsg(`Saved ${R.recipients.length} QA(s).` + (SOURCE_NOTE[R.source] ? " " + SOURCE_NOTE[R.source] : ""), R.source === "saved_temporary" ? "warn" : "ok");
@@ -638,9 +875,10 @@
   }
 
   window.ReviewMailer = {
-    disconnectGmail, addQa, removeQa, addSegment, applyPaste,
+    disconnectGmail, addQa, removeQa, addSegment, applyPaste, copyQaEnv,
     onAnalysis, onShow, preview, setPreviewFilter, send, sendOne, _forceSend,
-    openDraft, closeDraft, copyDraftCallIds, sendFromDraft,
+    openDraft, closeDraft, toggleDraftEdit, saveDraftEdit, resetDraftEdit, copyDraftCallIds, sendFromDraft,
+    openTemplateEditor, closeTemplateEditor, saveTemplateEditor, resetTemplateEditor, copyTemplateEnv,
     openQaList, closeQaList, saveQaList, _state: R
   };
 })();

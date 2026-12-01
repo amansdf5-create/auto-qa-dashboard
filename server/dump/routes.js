@@ -194,6 +194,13 @@ function sweepPreviews() {
   for (const [k, v] of previews) if (now - v.createdAt > PREVIEW_TTL_MS) previews.delete(k);
 }
 
+const toPreviewEmail = m => ({
+  to: m.to, segment: m.segment, segmentCode: m.segmentCode, date: m.date,
+  calls: m.rows.length, subject: m.subject, text: m.text, html: m.html,
+  topParameters: m.topParameters, perQa: m.perQa, groups: review.groupRows(m),
+  draftFields: m.draftFields, custom: m.custom || null, sent: Boolean(m.sent)
+});
+
 function addReviewRoutes(router, { requireAdmin }) {
   router.get("/:id/review/days", requireAdmin, (req, res) => {
     try {
@@ -213,10 +220,11 @@ function addReviewRoutes(router, { requireAdmin }) {
       const segment = b.segment ? String(b.segment).slice(0, 120) : "";
       const result = review.computeReview(e.analysis, { date: String(b.date || ""), topN: b.topN, minEvaluated: b.minEvaluated, segment });
       const senderName = (process.env.MAIL_SIGNATURE || process.env.MAIL_FROM_NAME || "").trim();
-      const drafted = result.emails.map(m => ({ ...m, ...review.draftEmail(m, { senderName, dueBy }), sent: false }));
+      const tpl = b.template ? review.validateEmailTemplate(b.template) : review.getEmailTemplate();
+      const drafted = result.emails.map(m => ({ ...m, ...review.draftEmail(m, { senderName, dueBy, template: tpl }), sent: false }));
       sweepPreviews();
       const previewId = crypto.randomBytes(12).toString("base64url");
-      previews.set(previewId, { owner: ownerOf(req), emails: drafted, date: result.date, createdAt: Date.now() });
+      previews.set(previewId, { owner: ownerOf(req), emails: drafted, date: result.date, senderName, dueBy, template: tpl, createdAt: Date.now() });
       const already = result.segments.map(sg => ({ segment: sg.label, code: sg.code, sends: review.alreadySent(sg.code, result.date).length }));
       timing(res, { review: Number(process.hrtime.bigint() - t0) / 1e6 });
       res.json({
@@ -228,8 +236,10 @@ function addReviewRoutes(router, { requireAdmin }) {
         segments: result.segments,
         warnings: result.warnings,
         alreadySent: already.filter(a => a.sends > 0),
+        template: tpl,
+        templateSource: review.templateSource(),
         mail: mailer.status(),
-        emails: drafted.map(m => ({ to: m.to, segment: m.segment, segmentCode: m.segmentCode, date: m.date, calls: m.rows.length, subject: m.subject, text: m.text, html: m.html, topParameters: m.topParameters, perQa: m.perQa, groups: review.groupRows(m), sent: false }))
+        emails: drafted.map(toPreviewEmail)
       });
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
@@ -271,6 +281,44 @@ function createReviewRouter({ requireAdmin }) {
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
+  });
+
+  router.get("/template", requireAdmin, (req, res) => {
+    res.json({ template: review.getEmailTemplate(), defaults: review.DEFAULT_EMAIL_TEMPLATE, source: review.templateSource() });
+  });
+  router.post("/template", requireAdmin, (req, res) => {
+    try {
+      const b = req.body || {};
+      const template = review.saveEmailTemplate(b.reset ? { reset: true } : (b.template || b));
+      res.json({ template, defaults: review.DEFAULT_EMAIL_TEMPLATE, source: review.templateSource() });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  router.post("/preview/:previewId/email", requireAdmin, (req, res) => {
+    sweepPreviews();
+    const p = previews.get(String(req.params.previewId || ""));
+    if (!p || p.owner !== ownerOf(req)) return res.status(404).json({ error: "Preview expired. Click Preview again." });
+    const b = req.body || {};
+    const targetCode = String(b.segmentCode || "").toLowerCase();
+    const idx = p.emails.findIndex(m => String(m.segmentCode || m.segment).toLowerCase() === targetCode || String(m.segment || "").toLowerCase() === targetCode);
+    if (idx < 0) return res.status(404).json({ error: "Segment draft not found in this preview." });
+    const m = p.emails[idx];
+    const custom = b.reset ? null : {
+      subject: b.subject !== undefined ? String(b.subject).slice(0, 240) : undefined,
+      greeting: b.greeting !== undefined ? String(b.greeting).slice(0, 120) : undefined,
+      intro: b.intro !== undefined ? String(b.intro).slice(0, 1200) : undefined,
+      ask: b.ask !== undefined ? String(b.ask).slice(0, 1200) : undefined,
+      note: b.note !== undefined ? String(b.note).slice(0, 800) : undefined,
+      closing: b.closing !== undefined ? String(b.closing).slice(0, 240) : undefined,
+      showTopParameters: b.showTopParameters,
+      showQaSplit: b.showQaSplit,
+      tableMode: b.tableMode
+    };
+    const rendered = review.draftEmail(m, { senderName: p.senderName || "", dueBy: p.dueBy || "end of day tomorrow", template: p.template, custom });
+    p.emails[idx] = { ...m, ...rendered, custom };
+    res.json({ email: toPreviewEmail(p.emails[idx]) });
   });
 
   router.get("/log", requireAdmin, (req, res) => res.json({ log: review.readLog().slice(-200).reverse() }));

@@ -880,6 +880,9 @@
                   <button onclick="ReviewMailer.openQaList()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs flex items-center gap-1.5 whitespace-nowrap">
                     <i data-lucide="users" class="w-3.5 h-3.5 text-slate-500"></i><span>QA mapping</span><span id="review-qa-count" class="text-slate-400"></span>
                   </button>
+                  <button onclick="ReviewMailer.openTemplateEditor()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs flex items-center gap-1.5 whitespace-nowrap" title="Customize email subject, body paragraphs, table format and signature">
+                    <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-slate-500"></i><span>Email format</span>
+                  </button>
                   <button onclick="DumpAnalyzer.pickFile()" class="px-3.5 py-1.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 whitespace-nowrap">
                     <i data-lucide="upload" class="w-3.5 h-3.5"></i><span>Upload Export</span>
                   </button>
@@ -1334,9 +1337,10 @@
           </div>
         </details>
       </div>
-      <div class="flex items-center justify-between gap-3 px-5 py-3 border-t border-[#EAECF0]">
-        <p id="qa-list-msg" class="text-[11px] min-h-[16px]"></p>
-        <div class="flex gap-2 shrink-0">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-[#EAECF0]">
+        <p id="qa-list-msg" class="text-[11px] min-h-[16px] flex-1 min-w-[200px]"></p>
+        <div class="flex flex-wrap gap-2 shrink-0">
+          <button onclick="ReviewMailer.copyQaEnv()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold" title="Copy formatted QA_RECIPIENTS value to paste in Render Environment">Copy for Render</button>
           <button onclick="ReviewMailer.closeQaList()" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold">Cancel</button>
           <button onclick="ReviewMailer.saveQaList()" class="px-4 py-1.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold">Save mapping</button>
         </div>
@@ -1355,7 +1359,10 @@
           </div>
           <p id="draft-modal-meta" class="text-[11px] text-slate-600 mt-1 break-words"></p>
         </div>
-        <button onclick="ReviewMailer.closeDraft()" class="text-slate-400 hover:text-slate-700 text-xl leading-none px-1" aria-label="Close">×</button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="draft-modal-edit-toggle" onclick="ReviewMailer.toggleDraftEdit()" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold">Edit this draft</button>
+          <button onclick="ReviewMailer.closeDraft()" class="text-slate-400 hover:text-slate-700 text-xl leading-none px-1" aria-label="Close">×</button>
+        </div>
       </div>
       <div id="draft-modal-body" class="p-5 overflow-y-auto flex-1 space-y-4 bg-slate-50/40"></div>
       <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-[#EAECF0] bg-white">
@@ -1366,6 +1373,86 @@
           <button id="draft-modal-send-btn" onclick="ReviewMailer.sendFromDraft()" class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50">
             <i data-lucide="send" class="w-3.5 h-3.5"></i><span>Send this email</span>
           </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Email format template editor modal (admins) -->
+  <div id="review-template-modal" class="hidden fixed inset-0 z-[96] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="w-full max-w-3xl max-h-[92vh] flex flex-col bg-white rounded-2xl border border-[#EAECF0] shadow-xl overflow-hidden">
+      <div class="flex items-start justify-between gap-4 px-5 py-4 border-b border-[#EAECF0] bg-slate-50/70">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Customize Email Format</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Edit the reusable subject, message text, table layout, and signature used for Daily Fail Review emails. Placeholders like <code class="bg-slate-100 px-1 rounded">{{segment}}</code>, <code class="bg-slate-100 px-1 rounded">{{date}}</code>, <code class="bg-slate-100 px-1 rounded">{{calls}}</code>, <code class="bg-slate-100 px-1 rounded">{{due_by}}</code>, <code class="bg-slate-100 px-1 rounded">{{top_count}}</code> fill automatically.</p>
+        </div>
+        <button onclick="ReviewMailer.closeTemplateEditor()" class="text-slate-400 hover:text-slate-700 text-xl leading-none px-1" aria-label="Close">×</button>
+      </div>
+      <div class="p-5 overflow-y-auto flex-1 space-y-3 text-xs">
+        <div>
+          <label for="tpl-subject" class="block text-[11px] font-bold text-slate-700 mb-1">Subject template</label>
+          <input id="tpl-subject" type="text" maxlength="240" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label for="tpl-greeting" class="block text-[11px] font-bold text-slate-700 mb-1">Greeting</label>
+            <input id="tpl-greeting" type="text" maxlength="120" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">
+          </div>
+          <div>
+            <label for="tpl-table-mode" class="block text-[11px] font-bold text-slate-700 mb-1">Table layout</label>
+            <select id="tpl-table-mode" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg bg-white">
+              <option value="grouped">Grouped by Parameter &amp; QA (Call IDs listed together)</option>
+              <option value="per_call">One row per Call (includes Agent column)</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label for="tpl-intro" class="block text-[11px] font-bold text-slate-700 mb-1">Opening paragraph</label>
+          <textarea id="tpl-intro" rows="2" maxlength="1200" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></textarea>
+        </div>
+        <div>
+          <label for="tpl-ask" class="block text-[11px] font-bold text-slate-700 mb-1">Instructions / Ask paragraph</label>
+          <textarea id="tpl-ask" rows="2" maxlength="1200" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></textarea>
+        </div>
+        <div>
+          <label for="tpl-note" class="block text-[11px] font-bold text-slate-700 mb-1">Additional highlighted note (optional)</label>
+          <textarea id="tpl-note" rows="2" maxlength="800" placeholder="Optional note or instructions shown above the table..." class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></textarea>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-50 border border-[#EAECF0] rounded-xl p-3">
+          <div class="space-y-1.5">
+            <label class="flex items-center gap-2 font-semibold text-slate-800">
+              <input id="tpl-show-top" type="checkbox" class="rounded border-slate-300">
+              <span>Include Top Parameters summary line</span>
+            </label>
+            <input id="tpl-top-label" type="text" maxlength="160" class="w-full px-2.5 py-1 border border-[#EAECF0] rounded-md bg-white text-[11px]">
+          </div>
+          <div class="space-y-1.5">
+            <label class="flex items-center gap-2 font-semibold text-slate-800">
+              <input id="tpl-show-split" type="checkbox" class="rounded border-slate-300">
+              <span>Include Calls per QA split line</span>
+            </label>
+            <input id="tpl-split-label" type="text" maxlength="160" class="w-full px-2.5 py-1 border border-[#EAECF0] rounded-md bg-white text-[11px]">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div><label for="tpl-col-param" class="block text-[10px] font-bold text-slate-500 mb-1">Col 1</label><input id="tpl-col-param" type="text" maxlength="60" class="w-full px-2 py-1 border border-[#EAECF0] rounded-md text-[11px]"></div>
+          <div><label for="tpl-col-calls" class="block text-[10px] font-bold text-slate-500 mb-1">Col 2</label><input id="tpl-col-calls" type="text" maxlength="60" class="w-full px-2 py-1 border border-[#EAECF0] rounded-md text-[11px]"></div>
+          <div><label for="tpl-col-seg" class="block text-[10px] font-bold text-slate-500 mb-1">Col 3</label><input id="tpl-col-seg" type="text" maxlength="60" class="w-full px-2 py-1 border border-[#EAECF0] rounded-md text-[11px]"></div>
+          <div><label for="tpl-col-agent" class="block text-[10px] font-bold text-slate-500 mb-1">Agent col</label><input id="tpl-col-agent" type="text" maxlength="60" class="w-full px-2 py-1 border border-[#EAECF0] rounded-md text-[11px]"></div>
+          <div><label for="tpl-col-qa" class="block text-[10px] font-bold text-slate-500 mb-1">QA col</label><input id="tpl-col-qa" type="text" maxlength="60" class="w-full px-2 py-1 border border-[#EAECF0] rounded-md text-[11px]"></div>
+        </div>
+        <div>
+          <label for="tpl-closing" class="block text-[11px] font-bold text-slate-700 mb-1">Closing &amp; Signature (leave blank for default "Thanks")</label>
+          <textarea id="tpl-closing" rows="2" maxlength="240" placeholder="Thanks,&#10;{{sender}}" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></textarea>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-[#EAECF0] bg-slate-50/70">
+        <p id="tpl-msg" class="text-[11px] min-h-[16px] flex-1"></p>
+        <div class="flex flex-wrap gap-2 shrink-0">
+          <button onclick="ReviewMailer.resetTemplateEditor()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-rose-700 hover:bg-rose-50 text-xs font-semibold">Reset default</button>
+          <button onclick="ReviewMailer.copyTemplateEnv()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold" title="Copy REVIEW_EMAIL_TEMPLATE JSON for Render Environment">Copy for Render</button>
+          <button onclick="ReviewMailer.closeTemplateEditor()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold">Cancel</button>
+          <button onclick="ReviewMailer.saveTemplateEditor()" class="px-4 py-1.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold">Save format</button>
         </div>
       </div>
     </div>
