@@ -441,6 +441,14 @@ class CRMDataService {
                 this.setSegmentError(def, `Tab "${tab.name}" has no data rows`);
                 return;
               }
+              // CSV dates are text in the sheet's locale (day first for India). If the locale ever
+              // changes, many dates stop parsing: refuse the CSV result and use the Excel export instead.
+              const prev = this.segments.get(def.id);
+              const prevUndated = prev && prev.issues ? prev.issues.unparsedDateCount : 0;
+              const limit = Math.max(10, prevUndated * 2, Math.round(result.calls.length * 0.05));
+              if (result.issues.unparsedDateCount > limit) {
+                throw new Error(`CSV dates for "${tab.name}" did not parse (${result.issues.unparsedDateCount} rows); using the Excel export`);
+              }
               this.segments.set(def.id, this.buildSegment(def, tab.name, result));
               this.syncState.tabHashes[def.id] = h;
               anyTabChanged = true;

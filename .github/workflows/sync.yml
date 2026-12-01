@@ -31,6 +31,12 @@ jobs:
             -H "Authorization: Bearer $SYNC_TOKEN" "$DASHBOARD_URL/api/live-sheet/sync")
           echo "HTTP $code"; cat result.json; echo
           test "$code" = "200"
+          # Fail the job (and email the repo owner) unless every sheet synced
+          ok=$(jq -r '.sheetsOk // 0' result.json); total=$(jq -r '.sheetsTotal // 0' result.json)
+          reason=$(jq -r '.reason // ""' result.json)
+          if [ "$reason" = "sync_in_progress" ]; then echo "A sync was already running"; exit 0; fi
+          echo "Sheets synced: $ok of $total"
+          test "$total" -gt 0 && test "$ok" = "$total"
         env:
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
           SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
