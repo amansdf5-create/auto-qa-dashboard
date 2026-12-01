@@ -342,3 +342,46 @@ test("Gmail connect: start needs admin, callback without a valid state is refuse
   const st = await call("GET", "/api/review/mail-status", { cookie });
   assert.match(st.body.redirectUri, /\/api\/review\/oauth\/callback$/);
 });
+
+test("single-segment send keeps preview alive for remaining segments and allows segment filter", async () => {
+  const { cookie } = await login("admin-password-456");
+  const twoSegCsv = [
+    "evaluation_id,call_id,agent_name,group_code,evaluated_at,qa_score,is_critical_fail,Tone",
+    ...[1, 2, 3].map(i => `e${i},c-o3-${i},A,O3_MALE_PROBEG,2026-11-30,50,false,${i === 1 ? "0.00 / 0P / 1F / 0NA" : "2.00 / 1P / 0F / 0NA"}`),
+    ...[1, 2, 3].map(i => `p${i},c-pc-${i},B,PC_MALE,2026-11-30,50,false,${i === 1 ? "0.00 / 0P / 1F / 0NA" : "2.00 / 1P / 0F / 0NA"}`)
+  ].join("\n");
+  await call("POST", "/api/review/recipients", { cookie, body: { recipients: [
+    { name: "Priya", email: "priya@example.com", segments: ["O3 Male"] },
+    { name: "Rohit", email: "rohit@example.com", segments: ["PC Male"] }
+  ] } });
+  const up = await uploadDump(cookie, twoSegCsv, "two-seg.csv");
+  const days = await call("GET", `/api/dump/${up.body.id}/review/days`, { cookie });
+  assert.equal(days.body.segments.length, 2);
+
+  const filtered = await call("POST", `/api/dump/${up.body.id}/review/preview`, { cookie, body: { date: "2026-11-30", segment: "PC_MALE", minEvaluated: 1 } });
+  assert.equal(filtered.body.emails.length, 1);
+  assert.equal(filtered.body.emails[0].segment, "PC Male");
+
+  const smtp = await startFakeSmtp({ password: "app-pass" });
+  Object.assign(process.env, { MAIL_FROM: "sender@traya.health", MAIL_TRANSPORT: "smtp", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_USER: "sender@traya.health", SMTP_PASS: "app-pass" });
+  try {
+    const pv = await call("POST", `/api/dump/${up.body.id}/review/preview`, { cookie, body: { date: "2026-11-30", minEvaluated: 1 } });
+    assert.equal(pv.body.emails.length, 2);
+    const first = await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId, segmentCodes: ["O3_MALE_PROBEG"] } });
+    assert.equal(first.status, 200);
+    assert.equal(first.body.sent, 1);
+    assert.equal(first.body.remaining, 1);
+
+    // Remaining segment still sendable with the same previewId
+    const second = await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId, segmentCodes: ["PC_MALE"] } });
+    assert.equal(second.status, 200);
+    assert.equal(second.body.sent, 1);
+    assert.equal(second.body.remaining, 0);
+
+    // Now previewId is consumed
+    assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } })).status, 404);
+  } finally {
+    smtp.close();
+    for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
+  }
+});

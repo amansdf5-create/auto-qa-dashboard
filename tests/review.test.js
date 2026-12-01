@@ -144,3 +144,24 @@ test("table rows: one parameter and one QA per row, call IDs grouped", () => {
   const text = review.draftEmail({ ...e, to: [{ name: "Priya", email: "p@x.com" }], date: "2026-11-29" }).text;
   assert.match(text, /^A \| c1, c2 \| O3 Male \| Priya$/m);
 });
+
+test("segment filter and partial QA mapping allow sending a single mapped segment", () => {
+  const a = build();
+  const segs = review.availableSegments(a);
+  assert.equal(segs.length, 2);
+  assert.deepEqual(segs.map(s => [s.code, s.label]), [["O3_MALE_PROBEG", "O3 Male"], ["PC_FEMALE_X", "PC Female"]]);
+
+  // Filter strictly to PC Female while only PC Female is mapped
+  const onlyPc = review.computeReview(a, { date: "2026-11-29", topN: 5, minEvaluated: 1, segment: "PC_FEMALE_X", recipients: [{ name: "Neha", email: "neha@example.com", segments: ["PC Female"] }] });
+  assert.equal(onlyPc.segments.length, 1);
+  assert.equal(onlyPc.segments[0].label, "PC Female");
+  assert.equal(onlyPc.emails.length, 1);
+  assert.equal(onlyPc.emails[0].segment, "PC Female");
+
+  // With All segments selected and only 1 QA mapped, mapped segment still prepares an email
+  const partial = review.computeReview(a, { date: "2026-11-29", topN: 5, minEvaluated: 1, recipients: QAS });
+  assert.equal(partial.segments.length, 2);
+  assert.equal(partial.emails.length, 1);
+  assert.equal(partial.emails[0].segment, "O3 Male");
+  assert.ok(partial.warnings.some(w => w.startsWith("PC Female")));
+});

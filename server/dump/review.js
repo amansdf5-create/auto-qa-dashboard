@@ -90,7 +90,26 @@ function availableDays(a) {
   return [...counts.entries()].sort((x, y) => (x[0] < y[0] ? 1 : -1)).map(([date, calls]) => ({ date, calls }));
 }
 
-function computeReview(a, { date, topN = 5, minEvaluated = 10, recipients = getRecipients() } = {}) {
+function availableSegments(a) {
+  const counts = new Map();
+  for (const code of a.calls.template) {
+    const c = code || "";
+    counts.set(c, (counts.get(c) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([code, calls]) => ({ code, label: segmentLabel(code), calls }))
+    .sort((x, y) => x.label.localeCompare(y.label) || String(x.code).localeCompare(String(y.code)));
+}
+
+function matchesSegment(code, filter) {
+  const f = String(filter || "").trim();
+  if (!f || f.toLowerCase() === "all") return true;
+  if (String(code || "") === f) return true;
+  const nf = norm(f);
+  return nf ? norm(code) === nf || norm(segmentLabel(code)) === nf : false;
+}
+
+function computeReview(a, { date, topN = 5, minEvaluated = 10, segment = "", recipients = getRecipients() } = {}) {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Pick a day");
   topN = Math.min(20, Math.max(1, Math.round(Number(topN) || 5)));
   minEvaluated = Math.min(10000, Math.max(1, Math.round(Number(minEvaluated) || 10)));
@@ -102,6 +121,7 @@ function computeReview(a, { date, topN = 5, minEvaluated = 10, recipients = getR
   for (let i = 0; i < a.calls.id.length; i++) {
     if (a.calls.date[i] !== date) continue;
     const code = a.calls.template[i] || "";
+    if (!matchesSegment(code, segment)) continue;
     if (!bySeg.has(code)) bySeg.set(code, []);
     bySeg.get(code).push(i);
   }
@@ -230,4 +250,4 @@ function alreadySent(segmentCode, date) {
 }
 
 module.exports = {
-  groupRows, parseRecipientLines, recipientsSource, segmentLabel, getRecipients, saveRecipients, validateRecipients, availableDays, computeReview, draftEmail, readLog, appendLog, alreadySent, prettyDate };
+  groupRows, parseRecipientLines, recipientsSource, segmentLabel, getRecipients, saveRecipients, validateRecipients, availableDays, availableSegments, computeReview, draftEmail, readLog, appendLog, alreadySent, prettyDate };

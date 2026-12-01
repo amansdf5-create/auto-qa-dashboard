@@ -197,7 +197,8 @@ function sweepPreviews() {
 function addReviewRoutes(router, { requireAdmin }) {
   router.get("/:id/review/days", requireAdmin, (req, res) => {
     try {
-      res.json({ days: review.availableDays(getOwned(req).analysis) });
+      const a = getOwned(req).analysis;
+      res.json({ days: review.availableDays(a), segments: review.availableSegments(a) });
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
     }
@@ -209,9 +210,10 @@ function addReviewRoutes(router, { requireAdmin }) {
       const e = getOwned(req);
       const b = req.body || {};
       const dueBy = String(b.dueBy || "end of day tomorrow").replace(/[\r\n<>]/g, " ").slice(0, 60);
-      const result = review.computeReview(e.analysis, { date: String(b.date || ""), topN: b.topN, minEvaluated: b.minEvaluated });
+      const segment = b.segment ? String(b.segment).slice(0, 120) : "";
+      const result = review.computeReview(e.analysis, { date: String(b.date || ""), topN: b.topN, minEvaluated: b.minEvaluated, segment });
       const senderName = (process.env.MAIL_SIGNATURE || process.env.MAIL_FROM_NAME || "").trim();
-      const drafted = result.emails.map(m => ({ ...m, ...review.draftEmail(m, { senderName, dueBy }) }));
+      const drafted = result.emails.map(m => ({ ...m, ...review.draftEmail(m, { senderName, dueBy }), sent: false }));
       sweepPreviews();
       const previewId = crypto.randomBytes(12).toString("base64url");
       previews.set(previewId, { owner: ownerOf(req), emails: drafted, date: result.date, createdAt: Date.now() });
@@ -220,13 +222,14 @@ function addReviewRoutes(router, { requireAdmin }) {
       res.json({
         previewId,
         date: result.date,
+        segment,
         topN: result.topN,
         minEvaluated: result.minEvaluated,
         segments: result.segments,
         warnings: result.warnings,
         alreadySent: already.filter(a => a.sends > 0),
         mail: mailer.status(),
-        emails: drafted.map(m => ({ to: m.to, segment: m.segment, calls: m.rows.length, subject: m.subject, html: m.html, groups: review.groupRows(m) }))
+        emails: drafted.map(m => ({ to: m.to, segment: m.segment, segmentCode: m.segmentCode, date: m.date, calls: m.rows.length, subject: m.subject, text: m.text, html: m.html, topParameters: m.topParameters, perQa: m.perQa, groups: review.groupRows(m), sent: false }))
       });
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
@@ -274,31 +277,48 @@ function createReviewRouter({ requireAdmin }) {
 
   router.post("/send", requireAdmin, async (req, res) => {
     try {
-      const { previewId, force } = req.body || {};
+      const { previewId, force, segmentCodes, segmentCode } = req.body || {};
       sweepPreviews();
       const p = previews.get(String(previewId || ""));
       if (!p || p.owner !== ownerOf(req)) return res.status(404).json({ error: "Preview expired. Click Preview again." });
       const st = mailer.status();
-      if (!st.ready) return res.status(400).json({ error: "Email sending is not set up on the server yet (MAIL_FROM plus a Google service account or SMTP app password).", mail: st });
-      const dupes = [...new Set(p.emails.map(m => m.segmentCode))].filter(code => review.alreadySent(code, p.date).length);
+      if (!st.ready) return res.status(400).json({ error: "Email sending is not set up on the server yet (connect Gmail or set MAIL_FROM + credentials).", mail: st });
+
+      const requested = Array.isArray(segmentCodes) ? segmentCodes.map(String) : segmentCode ? [String(segmentCode)] : null;
+      let candidates = p.emails;
+      if (requested) {
+        const reqSet = new Set(requested.map(s => s.toLowerCase()));
+        candidates = p.emails.filter(m => reqSet.has(String(m.segmentCode || m.segment).toLowerCase()) || reqSet.has(String(m.segment || "").toLowerCase()));
+        if (!candidates.length) return res.status(400).json({ error: "No matching segment found in this preview." });
+      }
+      const targets = force ? candidates : candidates.filter(m => !m.sent);
+      if (!targets.length) {
+        if (!requested) previews.delete(String(previewId));
+        return res.status(409).json({ error: "Selected segment email(s) were already sent from this preview. Send again only if you mean to.", duplicates: candidates.map(m => m.segmentCode) });
+      }
+
+      const dupes = [...new Set(targets.map(m => m.segmentCode))].filter(code => review.alreadySent(code, p.date).length);
       if (dupes.length && !force) {
         return res.status(409).json({ error: `Emails for ${dupes.map(review.segmentLabel).join(", ")} on ${p.date} were already sent. Send again only if you mean to.`, duplicates: dupes });
       }
-      previews.delete(String(previewId)); // one send per preview
+      if (!requested) previews.delete(String(previewId)); // legacy whole-preview one-shot send
       const results = [];
-      for (const m of p.emails) {
+      for (const m of targets) {
         const t0 = Date.now();
         try {
           const r = await mailer.send({ to: m.to, subject: m.subject, text: m.text, html: m.html });
-          results.push({ to: m.to.map(t => t.email).join(", "), segment: m.segment, calls: m.rows.length, status: "sent", ms: Date.now() - t0, messageId: r.id || null });
+          m.sent = true;
+          results.push({ to: m.to.map(t => t.email).join(", "), segment: m.segment, segmentCode: m.segmentCode, calls: m.rows.length, status: "sent", ms: Date.now() - t0, messageId: r.id || null });
         } catch (e) {
-          results.push({ to: m.to.map(t => t.email).join(", "), segment: m.segment, calls: m.rows.length, status: "failed", ms: Date.now() - t0, error: e.message });
+          results.push({ to: m.to.map(t => t.email).join(", "), segment: m.segment, segmentCode: m.segmentCode, calls: m.rows.length, status: "failed", ms: Date.now() - t0, error: e.message });
         }
       }
+      if (requested && p.emails.every(m => m.sent)) previews.delete(String(previewId));
       const by = req.session ? req.session.r : "unknown";
-      review.appendLog(results.map((r, i) => ({ at: new Date().toISOString(), by, date: p.date, segment: r.segment, segmentCode: p.emails[i].segmentCode, to: r.to, calls: r.calls, status: r.status, error: r.error || null, messageId: r.messageId || null })));
+      review.appendLog(results.map((r, i) => ({ at: new Date().toISOString(), by, date: p.date, segment: r.segment, segmentCode: targets[i].segmentCode, to: r.to, calls: r.calls, status: r.status, error: r.error || null, messageId: r.messageId || null })));
       const sent = results.filter(r => r.status === "sent").length;
-      res.status(sent ? 200 : 502).json({ sent, failed: results.length - sent, results });
+      const remaining = p.emails.filter(m => !m.sent).length;
+      res.status(sent ? 200 : 502).json({ sent, failed: results.length - sent, remaining, sentSegments: p.emails.filter(m => m.sent).map(m => m.segmentCode), results });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

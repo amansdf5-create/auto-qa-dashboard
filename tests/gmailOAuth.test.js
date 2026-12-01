@@ -88,3 +88,19 @@ test("encrypted token from the GMAIL_TOKEN_ENC setting works after a restart", (
   process.env.GMAIL_TOKEN_ENC = enc.slice(0, -4) + "AAAA"; // tampered
   try { assert.equal(oauth.status().connected, false); } finally { delete process.env.GMAIL_TOKEN_ENC; }
 });
+
+test("OAuth works even before MAIL_FROM is explicitly configured", async () => {
+  const prevFrom = process.env.MAIL_FROM;
+  delete process.env.MAIL_FROM;
+  try {
+    assert.equal(mailer.status().transport, "gmail_oauth");
+    assert.equal(mailer.status().ready, false);
+    const state = new URL(oauth.startUrl(null, "admin")).searchParams.get("state");
+    stubFetch(() => json(200, { access_token: "at-3", refresh_token: "rt-3", expires_in: 3600, scope: "openid email https://www.googleapis.com/auth/gmail.send", id_token: idToken({ email: "autoqa@traya.health", email_verified: true }) }));
+    await oauth.handleCallback({ code: "c3", state });
+    assert.equal(mailer.status().ready, true);
+    assert.equal(mailer.status().from, "autoqa@traya.health");
+  } finally {
+    if (prevFrom === undefined) delete process.env.MAIL_FROM; else process.env.MAIL_FROM = prevFrom;
+  }
+});

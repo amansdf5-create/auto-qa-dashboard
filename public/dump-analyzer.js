@@ -80,7 +80,7 @@
     $("dump-from").max = $("dump-to").max = range ? range.to : "";
     $("dump-date-wrap").classList.toggle("hidden", !range);
     fillSelect("dump-agent", u.facets.agents, "All agents");
-    fillSelect("dump-template", u.facets.templates, "All templates");
+    fillSelect("dump-template", u.facets.templates, "All segments", segDisplay);
     $("dump-groupby").value = "";
     S.level = "calls";
     $("dump-level").value = "calls";
@@ -91,9 +91,21 @@
     }
   }
 
-  function fillSelect(id, values, allLabel) {
+  function segDisplay(code) {
+    const c = String(code || "").toUpperCase();
+    let m = c.match(/^O(\d+)\+?_?(MALE|FEMALE)/);
+    if (m) return `O${m[1]} ${m[2] === "MALE" ? "Male" : "Female"} (${code})`;
+    m = c.match(/^PC_?(MALE|FEMALE)/);
+    if (m) return `PC ${m[1] === "MALE" ? "Male" : "Female"} (${code})`;
+    m = c.match(/^PRE_?SALES_?(MALE|FEMALE)/);
+    if (m) return `Presales ${m[1] === "MALE" ? "Male" : "Female"} (${code})`;
+    return String(code || "");
+  }
+
+  function fillSelect(id, values, allLabel, formatLabel) {
     const el = $(id);
-    el.innerHTML = `<option value="">${allLabel}</option>` + values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+    const fmtFn = formatLabel || (v => v);
+    el.innerHTML = `<option value="">${allLabel}</option>` + values.map(v => `<option value="${esc(v)}">${esc(fmtFn(v))}</option>`).join("");
     el.parentElement.classList.toggle("hidden", values.length === 0);
   }
 
@@ -273,7 +285,7 @@
     const wrap = $("dump-groups");
     wrap.classList.toggle("hidden", !s.groups);
     if (!s.groups) return;
-    const labels = { day: "Day", week: "Week", month: "Month", agent: "Agent", auditor: "Auditor", template: "Template" };
+    const labels = { day: "Day", week: "Week", month: "Month", agent: "Agent", auditor: "Auditor", template: "Segment / Template" };
     // Show the 12 parameters with the most fails as columns
     const top = s.parameters.map((p, i) => ({ i, name: p.name, fail: p.fail })).sort((a, b) => b.fail - a.fail).slice(0, 12);
     $("dump-groups-title").innerText = `By ${labels[s.filters.groupBy] || "group"}: fail % for the ${top.length} parameters with the most fails`;

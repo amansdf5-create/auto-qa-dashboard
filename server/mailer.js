@@ -19,18 +19,18 @@ const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 const EMAIL_RE = /^[^\s@<>(),;:"\[\]]+@[^\s@<>(),;:"\[\]]+\.[^\s@<>(),;:"\[\]]+$/;
 
 function config() {
-  const from = (process.env.MAIL_FROM || "").trim();
+  const oauth = gmailOAuth.status();
+  const from = (process.env.MAIL_FROM || oauth.email || "").trim();
   const smtp = { host: process.env.SMTP_HOST || "smtp.gmail.com", port: Number(process.env.SMTP_PORT || 465), user: process.env.SMTP_USER || from, pass: process.env.SMTP_PASS || "" };
   let transport = (process.env.MAIL_TRANSPORT || "").trim().toLowerCase();
-  if (!transport) transport = gmailOAuth.status().configured && from ? "gmail_oauth" : googleAuth.serviceAccountEmail() && from ? "gmail_api" : smtp.pass && from ? "smtp" : "none";
-  return { from, fromName: (process.env.MAIL_FROM_NAME || "Traya Auto QA").trim(), transport, smtp };
+  if (!transport) transport = oauth.configured ? "gmail_oauth" : googleAuth.serviceAccountEmail() && from ? "gmail_api" : smtp.pass && from ? "smtp" : "none";
+  return { from, fromName: (process.env.MAIL_FROM_NAME || "Traya Auto QA").trim(), transport, smtp, oauth };
 }
 
 function status() {
   const c = config();
   if (c.transport === "gmail_oauth") {
-    const o = gmailOAuth.status();
-    return { transport: c.transport, from: c.from || null, ready: Boolean(c.from && o.connected), oauth: o };
+    return { transport: c.transport, from: c.from || null, ready: Boolean(c.from && c.oauth.connected), oauth: c.oauth };
   }
   const ready = c.transport === "gmail_api" ? Boolean(c.from && googleAuth.serviceAccountEmail()) : c.transport === "smtp" ? Boolean(c.from && c.smtp.pass) : false;
   return { transport: c.transport, from: c.from || null, ready };
@@ -172,7 +172,7 @@ async function sendSmtp(c, mime, recipients) {
 // ---------------------------------------------------------------------------
 async function send({ to, cc = [], subject, text, html }) {
   const c = config();
-  if (!c.from) throw new Error("MAIL_FROM is not set on the server");
+  if (!c.from) throw new Error("Gmail is not connected or MAIL_FROM is not set on the server");
   const mime = buildMime({ from: c.from, fromName: c.fromName, to, cc, subject, text, html });
   if (c.transport === "gmail_oauth") return { transport: "gmail_oauth", ...(await sendGmailApi(c, mime, true)) };
   if (c.transport === "gmail_api") return { transport: "gmail_api", ...(await sendGmailApi(c, mime)) };

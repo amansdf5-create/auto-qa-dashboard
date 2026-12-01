@@ -1,10 +1,29 @@
-// Daily fail review emails (admins only). Lives inside the Parameter Summary tab.
-// Uses esc(), api(), apiWrite() and showToast() from app.js. Values from the file are escaped.
+// Daily fail review emails (admins only). Dedicated sidebar tab (#view-review) below Parameter Summary.
+// Uses esc(), api(), apiWrite() and showToast() from app.js. All file-derived text is escaped.
 (function () {
-  const R = { dumpId: null, upload: null, preview: null, confirmArmed: false, recipients: [] };
+  const R = {
+    dumpId: null,
+    upload: null,
+    preview: null,
+    previewSeg: "",          // "" = All, "__ready__" = Ready only, or segmentCode
+    confirmAll: false,
+    confirmTimers: {},
+    activeDraftCode: null,
+    recipients: [],
+    segmentsMeta: []
+  };
   const $ = id => document.getElementById(id);
   const isAdmin = () => document.body.dataset.role === "admin";
   const fmt = n => Number(n || 0).toLocaleString("en-IN");
+  const normSeg = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const codeKey = m => String(m.segmentCode || m.segment || "");
+
+  function segOptionLabel(s) {
+    if (!s) return "";
+    const same = normSeg(s.label) === normSeg(s.code);
+    const name = same ? s.label : `${s.label} (${s.code})`;
+    return `${name} — ${fmt(s.calls)} calls`;
+  }
 
   function syncVisibility() {
     const admin = isAdmin();
@@ -43,27 +62,35 @@
     if (!dumpId || !upload || !upload.facets || !upload.meta || !upload.meta.dateRange) {
       R.dumpId = dumpId || null;
       R.preview = null;
-      R.confirmArmed = false;
+      R.confirmAll = false;
+      R.segmentsMeta = [];
       syncVisibility();
       return;
     }
     if (dumpId === R.dumpId) { syncVisibility(); return; }
     R.dumpId = dumpId;
     R.preview = null;
-    R.confirmArmed = false;
+    R.previewSeg = "";
+    R.confirmAll = false;
     syncVisibility();
 
     const bar = $("review-file-bar");
     if (bar) {
       bar.innerHTML = `
-        <div>Active dump: <strong class="text-slate-900">${esc(upload.file.name)}</strong> · ${fmt(upload.meta.calls)} calls · ${esc(upload.meta.dateRange.from)} to ${esc(upload.meta.dateRange.to)}</div>
-        <button onclick="switchView('dumps')" class="text-indigo-700 hover:underline font-semibold">View in Parameter Summary →</button>`;
+        <div class="min-w-0 break-words">Active dump: <strong class="text-slate-900">${esc(upload.file.name)}</strong> · ${fmt(upload.meta.calls)} calls · ${esc(upload.meta.dateRange.from)} to ${esc(upload.meta.dateRange.to)}</div>
+        <button onclick="switchView('dumps')" class="text-indigo-700 hover:underline font-semibold shrink-0 whitespace-nowrap">View in Parameter Summary →</button>`;
     }
-    $("review-output").innerHTML = `<p class="text-[11px] text-slate-500">Pick a day and click Preview emails.</p>`;
+    $("review-output").innerHTML = `<p class="text-[11px] text-slate-500">Pick a day (and optional segment filter) and click Preview emails.</p>`;
     const res = await api(`/api/dump/${encodeURIComponent(dumpId)}/review/days`);
     if (!res.ok) return;
-    const { days } = await res.json();
+    const { days = [], segments = [] } = await res.json();
+    R.segmentsMeta = segments;
     $("review-day").innerHTML = days.map(d => `<option value="${esc(d.date)}">${esc(d.date)} (${fmt(d.calls)} calls)</option>`).join("");
+    const segEl = $("review-segment");
+    if (segEl) {
+      segEl.innerHTML = `<option value="">All segments (${segments.length})</option>` +
+        segments.map(s => `<option value="${esc(s.code)}">${esc(segOptionLabel(s))}</option>`).join("");
+    }
     loadStatus();
     loadRecipients();
   }
@@ -72,18 +99,19 @@
     const res = await api("/api/review/mail-status");
     if (!res.ok) return;
     const st = await res.json();
+    if (R.preview) R.preview.mail = st;
     const via = { gmail_oauth: "Gmail (signed in)", gmail_api: "Gmail API", smtp: "Gmail SMTP" }[st.transport] || st.transport;
-    const btn = "ml-2 px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold";
+    const btn = "ml-2 px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold inline-block";
     if (st.transport === "gmail_oauth") {
       $("review-mail-status").innerHTML = st.ready
         ? `Sends from <strong>${esc(st.from)}</strong> via ${via} <a href="/api/review/oauth/start" class="${btn}">Reconnect</a><button onclick="ReviewMailer.disconnectGmail(this)" class="${btn}">Disconnect</button>`
-        : `<span class="text-amber-700">Gmail is not connected yet. Sign in once as <strong>${esc(st.from || "the sender")}</strong>.</span> <a href="/api/review/oauth/start" class="${btn}">Connect Gmail</a>
-           <div class="text-[10px] text-slate-500 mt-1">Redirect URI to allow in Google Cloud for this client: <code>${esc(st.redirectUri)}</code></div>`;
+        : `<span class="text-amber-700 font-semibold">Gmail OAuth client ready — click Connect Gmail to sign in${st.from ? ` as <strong>${esc(st.from)}</strong>` : ""}.</span> <a href="/api/review/oauth/start" class="${btn} border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100">Connect Gmail</a>
+           <div class="text-[10px] text-slate-500 mt-1 break-all">Redirect URI required in Google Cloud Console: <code>${esc(st.redirectUri)}</code></div>`;
       return;
     }
     $("review-mail-status").innerHTML = st.ready
       ? `Sends from <strong>${esc(st.from)}</strong> via ${via}`
-      : `<span class="text-amber-700">Sending is not set up on the server yet: you can preview, not send.</span>`;
+      : `<span class="text-amber-700">Sending is not set up on the server yet: you can inspect drafts and preview emails, not send. Set <code>GOOGLE_OAUTH_CLIENT_ID</code> &amp; <code>GOOGLE_OAUTH_CLIENT_SECRET</code> (or SMTP / service account) on Render.</span>`;
   }
 
   // two clicks to disconnect (no browser dialogs)
@@ -99,7 +127,8 @@
     const body = await res.json();
     R.recipients = body.recipients || [];
     R.source = body.source;
-    $("review-qa-count").innerText = `(${R.recipients.length})`;
+    const badge = $("review-qa-count");
+    if (badge) badge.innerText = `(${R.recipients.length})`;
   }
   const SOURCE_NOTE = {
     env: "Loaded from the QA_RECIPIENTS setting on the server. Saving here overrides it until the server restarts.",
@@ -108,114 +137,402 @@
   };
 
   // ---------------------------------------------------------------------------
+  // Preview Page & Segment Filtering
+  // ---------------------------------------------------------------------------
   async function preview() {
     if (!R.dumpId) return;
     const out = $("review-output");
     out.innerHTML = `<p class="text-[11px] text-slate-500">Preparing emails...</p>`;
-    R.confirmArmed = false;
+    R.confirmAll = false;
+    const seg = $("review-segment") ? $("review-segment").value : "";
     const t0 = performance.now();
     const res = await apiWrite(`/api/dump/${encodeURIComponent(R.dumpId)}/review/preview`, {
-      body: JSON.stringify({ date: $("review-day").value, topN: Number($("review-topn").value), minEvaluated: Number($("review-min").value), dueBy: $("review-due").value })
+      body: JSON.stringify({
+        date: $("review-day").value,
+        segment: seg,
+        topN: Number($("review-topn").value),
+        minEvaluated: Number($("review-min").value),
+        dueBy: $("review-due").value
+      })
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) { out.innerHTML = `<p class="text-[11px] text-rose-600">${esc(body.error || `Preview failed (HTTP ${res.status})`)}</p>`; return; }
     R.preview = body;
+    R.previewSeg = "";
     R.preview.clientMs = performance.now() - t0;
     window.__reviewTimings = { previewMs: R.preview.clientMs };
     renderPreview();
   }
 
+  function setPreviewFilter(val) {
+    R.previewSeg = val || "";
+    R.confirmAll = false;
+    renderPreview();
+  }
+
+  function matchesFilter(segCode, segLabel, hasEmail) {
+    const f = R.previewSeg;
+    if (!f) return true;
+    if (f === "__ready__") return hasEmail;
+    return String(segCode || segLabel) === f;
+  }
+
+  function filteredEmails() {
+    const p = R.preview;
+    if (!p) return [];
+    if (!R.previewSeg || R.previewSeg === "__ready__") return p.emails;
+    return p.emails.filter(m => codeKey(m) === R.previewSeg);
+  }
+
+  function formatEmailTable(m) {
+    return `
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-[11px]">
+          <thead>
+            <tr class="text-slate-700">
+              ${["Parameter", "Call IDs", "Segment", "QA name"].map(h => `<th class="border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold">${h}</th>`).join("")}
+            </tr>
+          </thead>
+          <tbody>
+            ${m.groups.map(g => `
+              <tr class="align-top bg-white">
+                <td class="border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-900">${esc(g.parameter)}</td>
+                <td class="border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800">${g.callIds.map(esc).join("<br>")}</td>
+                <td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">${esc(g.segment)}</td>
+                <td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">${esc(g.qaName)} (${fmt(g.callIds.length)})</td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function renderDraftDocument(m, fromAddr) {
+    if (m.html) {
+      const topLine = (m.topParameters || []).map(t => `${t.name} (${t.failPct}%)`).join(", ");
+      const splitLine = (m.perQa || []).map(q => `${q.name}: ${q.calls}`).join(", ");
+      const dueBy = ($("review-due") && $("review-due").value.trim()) || "end of day tomorrow";
+      const dayParts = String(m.date || "").split("-");
+      const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+      const pretty = dayParts.length === 3 ? `${Number(dayParts[2])} ${months[Number(dayParts[1]) - 1]} ${dayParts[0]}` : m.date;
+      return `
+        <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs text-slate-800 leading-relaxed">
+          ${fromAddr ? `<div class="text-[11px] text-slate-500 border-b border-slate-100 pb-2"><strong>From:</strong> ${esc(fromAddr)}<br><strong>To:</strong> ${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}<br><strong>Subject:</strong> ${esc(m.subject)}</div>` : ""}
+          <p>Hi team,</p>
+          <p>Please find below the ${fmt(m.calls)} ${esc(m.segment)} call${m.calls === 1 ? "" : "s"} from ${esc(pretty)} that Auto QA marked Fail on at least one of the ${(m.topParameters || []).length} parameters with the highest Fail % that day.</p>
+          <p>Each call has a QA name against it. Please pick up the calls with your name, listen to the recording, check the failed parameter(s) and confirm whether the Fail is correct. Please complete the review by <strong>${esc(dueBy)}</strong>.</p>
+          ${topLine ? `<p><strong>Top parameters by Fail % on ${esc(pretty)}:</strong> ${esc(topLine)}.</p>` : ""}
+          ${splitLine ? `<p><strong>Calls per QA:</strong> ${esc(splitLine)}.</p>` : ""}
+          ${formatEmailTable(m)}
+          <p class="pt-1">Thanks</p>
+        </div>`;
+    }
+    return formatEmailTable(m);
+  }
+
+  function uniqueCallIds(m) {
+    const ids = new Set();
+    for (const g of (m.groups || [])) for (const id of (g.callIds || [])) ids.add(id);
+    return [...ids];
+  }
+
   function renderPreview() {
     const p = R.preview, out = $("review-output");
-    const notes = [...p.warnings];
-    for (const a of p.alreadySent) notes.push(`${a.segment}: emails for ${p.date} were already sent ${a.sends} time(s). Sending again needs a second confirmation.`);
-    if (!p.mail.ready) notes.push("Sending is not set up on the server yet. Ask tech to set MAIL_FROM and the Google service account (or an SMTP app password); see README.");
+    if (!p) return;
 
-    const segHtml = p.segments.map(s => `
-      <div class="border border-[#EAECF0] rounded-xl p-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-xs font-bold text-slate-900">${esc(s.label)} <span class="font-normal text-slate-500">(${esc(s.code || "no group_code")})</span></div>
-          <div class="text-[11px] text-slate-600">${fmt(s.calls)} calls that day, <strong>${fmt(s.failedCalls)}</strong> to review, ${s.qas.length} QA(s)</div>
+    const mailByCode = new Map(p.emails.map(m => [codeKey(m), m]));
+    const readyCount = p.emails.length;
+    const unsentAll = p.emails.filter(m => !m.sent);
+    const unmappedCount = p.segments.filter(s => s.failedCalls > 0 && !s.qas.length).length;
+
+    const visSegments = p.segments.filter(s => matchesFilter(s.code, s.label, mailByCode.has(String(s.code || s.label))));
+    const visEmails = filteredEmails();
+    const visUnsent = visEmails.filter(m => !m.sent);
+    const totalVisCalls = visEmails.reduce((s, m) => s + m.calls, 0);
+
+    // Compact summary banner (partial mapping allowed cleanly!)
+    const statusBanner = readyCount > 0
+      ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+           <div><strong>${readyCount} segment email${readyCount === 1 ? "" : "s"} ready to send</strong> (${fmt(p.emails.reduce((s, m) => s + m.calls, 0))} calls)${unmappedCount ? ` · <span class="text-emerald-800">${unmappedCount} unmapped segment(s) skipped automatically (not required)</span>` : ""}.</div>
+           ${!p.mail.ready ? `<div class="text-amber-800 font-semibold">${p.mail.transport === "gmail_oauth" ? `Connect Gmail above to send` : `Configure server mail settings to send`}</div>` : ""}
+         </div>`
+      : `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+           <div>No mapped segment has failed calls ready to email yet. Add at least 1 QA for any single segment — remaining unmapped segments will be skipped.</div>
+           <button onclick="ReviewMailer.openQaList()" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 shrink-0">Open QA Mapping</button>
+         </div>`;
+
+    const notesList = [...(p.warnings || [])];
+    for (const a of (p.alreadySent || [])) notesList.push(`${a.segment}: emails for ${p.date} were already sent ${a.sends} time(s). Sending again requires confirmation.`);
+    const notesBlock = notesList.length
+      ? `<details class="border border-amber-200 bg-amber-50/50 rounded-xl px-3 py-2 text-[11px] text-amber-900">
+           <summary class="cursor-pointer font-semibold">${notesList.length} segment note(s) / skipped segments — click to expand</summary>
+           <ul class="list-disc pl-5 mt-1.5 space-y-0.5">${notesList.map(n => `<li>${esc(n)}</li>`).join("")}</ul>
+         </details>`
+      : "";
+
+    const filterOpts = [
+      `<option value="">All segments (${p.segments.length})</option>`,
+      ...(readyCount > 0 && unmappedCount > 0 ? [`<option value="__ready__" ${R.previewSeg === "__ready__" ? "selected" : ""}>Ready to send only (${readyCount})</option>`] : []),
+      ...p.segments.map(s => {
+        const key = String(s.code || s.label);
+        const tag = s.qas.length ? `${s.qas.length} QA` : "No QA";
+        return `<option value="${esc(key)}" ${R.previewSeg === key ? "selected" : ""}>${esc(s.label)} (${fmt(s.failedCalls)} fails · ${tag})</option>`;
+      })
+    ].join("");
+
+    const bulkLabel = visUnsent.length === 0 && visEmails.length > 0
+      ? "All filtered sent ✓"
+      : R.previewSeg && R.previewSeg !== "__ready__" && visUnsent.length === 1
+        ? `Send ${visUnsent[0].segment} email`
+        : `Send ${visUnsent.length === unsentAll.length ? "all ready" : "filtered"} (${visUnsent.length})`;
+
+    const actionBar = `
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1 pb-2 border-b border-[#EAECF0]">
+        <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+          <div class="flex items-center gap-1.5">
+            <label for="review-preview-filter" class="text-[11px] font-bold text-slate-600 whitespace-nowrap">Preview segment filter:</label>
+            <select id="review-preview-filter" onchange="ReviewMailer.setPreviewFilter(this.value)" class="px-2.5 py-1.5 border border-[#EAECF0] rounded-lg text-xs max-w-[260px]">${filterOpts}</select>
+          </div>
+          <span class="text-xs text-slate-600"><strong>${visEmails.length}</strong> email(s), <strong>${fmt(totalVisCalls)}</strong> calls <span class="text-slate-400">(${Math.round(p.clientMs)} ms)</span></span>
         </div>
-        <div class="mt-2 flex flex-wrap gap-1.5">${s.topParameters.map(t => `<span class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-100 text-[11px] text-rose-800">${esc(t.name)}: ${t.failPct}% (${fmt(t.fail)} of ${fmt(t.evaluated)})</span>`).join("") || '<span class="text-[11px] text-slate-500">No parameter qualified</span>'}</div>
-        ${s.qas.length ? `<div class="mt-2 text-[11px] text-slate-600">Split: ${s.qas.map(q => `${esc(q.name)} ${fmt(q.calls)}`).join(", ")}</div>` : ""}
-      </div>`).join("");
+        <button id="review-send-btn" onclick="ReviewMailer.send()" ${visUnsent.length && p.mail.ready ? "" : "disabled"} class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 disabled:opacity-50 shrink-0">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i><span>${esc(bulkLabel)}</span>
+        </button>
+      </div>`;
 
-    const mailHtml = p.emails.map((m, i) => `
-      <details class="border border-[#EAECF0] rounded-xl" ${i === 0 ? "open" : ""}>
-        <summary class="px-3 py-2 cursor-pointer text-xs flex flex-wrap gap-x-3 gap-y-0.5 items-center">
-          <span class="font-bold text-slate-900">${esc(m.segment)}</span><span class="text-slate-500">to ${esc(m.to.map(t => t.name + " <" + t.email + ">").join(", "))}</span>
-          <span class="text-slate-700">${esc(m.subject)}</span>
+    const segHtml = visSegments.map(s => {
+      const m = mailByCode.get(String(s.code || s.label));
+      const badge = m && m.sent
+        ? `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">Sent ✓</span>`
+        : m
+          ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold">Ready</span>`
+          : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">Skipped (no QA)</span>`;
+      const actions = m
+        ? `<div class="flex flex-wrap items-center gap-1.5">
+             <button onclick="ReviewMailer.openDraft('${esc(codeKey(m))}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">Preview Draft &amp; Call IDs</button>
+             <button onclick="ReviewMailer.sendOne('${esc(codeKey(m))}', this)" ${p.mail.ready ? "" : "disabled"} class="px-2.5 py-1 rounded-lg ${m.sent ? "bg-slate-100 text-slate-600 border border-slate-200" : "bg-emerald-600 hover:bg-emerald-700 text-white"} text-[11px] font-bold disabled:opacity-50">${m.sent ? "Resend" : "Send email"}</button>
+           </div>`
+        : `<button onclick="ReviewMailer.openQaList('${esc(s.label)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">+ Map QA</button>`;
+      return `
+        <div class="border border-[#EAECF0] rounded-xl p-3 space-y-2 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <div class="text-xs font-bold text-slate-900">${esc(s.label)} <span class="font-normal text-slate-500">(${esc(s.code || "no group_code")})</span></div>
+              ${badge}
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <div class="text-[11px] text-slate-600">${fmt(s.calls)} calls, <strong>${fmt(s.failedCalls)}</strong> to review, ${s.qas.length} QA(s)</div>
+              ${actions}
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">${s.topParameters.map(t => `<span class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-100 text-[11px] text-rose-800">${esc(t.name)}: ${t.failPct}% (${fmt(t.fail)} of ${fmt(t.evaluated)})</span>`).join("") || '<span class="text-[11px] text-slate-500">No parameter qualified</span>'}</div>
+          ${s.qas.length ? `<div class="text-[11px] text-slate-600">Split: ${s.qas.map(q => `${esc(q.name)} ${fmt(q.calls)}`).join(", ")}</div>` : ""}
+        </div>`;
+    }).join("");
+
+    const mailHtml = visEmails.map((m, i) => `
+      <details class="border border-[#EAECF0] rounded-xl min-w-0 overflow-hidden" ${i === 0 || visEmails.length === 1 ? "open" : ""}>
+        <summary class="px-3.5 py-2.5 cursor-pointer bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
+            <span class="font-bold text-slate-900">${esc(m.segment)}</span>
+            ${m.sent ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Sent ✓</span>` : ""}
+            <span class="text-slate-500 break-all">to ${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}</span>
+            <span class="text-slate-700">${esc(m.subject)}</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0" onclick="event.stopPropagation()">
+            <button onclick="ReviewMailer.openDraft('${esc(codeKey(m))}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold">Full Draft (${fmt(m.calls)} IDs)</button>
+            <button onclick="ReviewMailer.sendOne('${esc(codeKey(m))}', this)" ${p.mail.ready ? "" : "disabled"} class="px-2.5 py-1 rounded-lg ${m.sent ? "bg-slate-200 text-slate-700" : "bg-emerald-600 hover:bg-emerald-700 text-white"} text-[11px] font-bold disabled:opacity-50">${m.sent ? "Resend" : `Send ${esc(m.segment)}`}</button>
+          </div>
         </summary>
-        <div class="px-3 pb-3 overflow-x-auto">
-          <table class="text-left border-collapse mt-1">
-            <thead><tr class="text-[11px] text-slate-700">${["Parameter", "Call IDs", "Segment", "QA name"].map(h => `<th class="border border-slate-200 bg-slate-50 px-2 py-1">${h}</th>`).join("")}</tr></thead>
-            <tbody>${m.groups.map(g => `<tr class="text-[11px] align-top"><td class="border border-slate-200 px-2 py-1 font-semibold">${esc(g.parameter)}</td><td class="border border-slate-200 px-2 py-1 font-mono">${g.callIds.map(esc).join("<br>")}</td><td class="border border-slate-200 px-2 py-1">${esc(g.segment)}</td><td class="border border-slate-200 px-2 py-1">${esc(g.qaName)} (${fmt(g.callIds.length)})</td></tr>`).join("")}</tbody>
-          </table>
+        <div class="p-3.5 bg-slate-50/40 border-t border-[#EAECF0] space-y-2.5">
+          ${renderDraftDocument(m, p.mail.from)}
         </div>
       </details>`).join("");
 
-    const total = p.emails.reduce((s, m) => s + m.calls, 0);
     out.innerHTML = `
-      ${notes.length ? `<ul class="list-disc pl-5 text-[11px] text-amber-800 space-y-0.5">${notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
-      <div class="grid gap-2">${segHtml}</div>
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div class="text-xs text-slate-700"><strong>${p.emails.length}</strong> email(s) to QAs, <strong>${fmt(total)}</strong> calls in total <span class="text-slate-400">(prepared in ${Math.round(p.clientMs)} ms)</span></div>
-        <button id="review-send-btn" onclick="ReviewMailer.send()" ${p.emails.length && p.mail.ready ? "" : "disabled"} class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 disabled:opacity-50">
-          <i data-lucide="send" class="w-3.5 h-3.5"></i><span>Send email</span>
-        </button>
-      </div>
+      ${statusBanner}
+      ${actionBar}
       <div id="review-send-result"></div>
-      <div class="space-y-2">${mailHtml}</div>`;
+      ${notesBlock}
+      <div class="grid gap-2">${segHtml}</div>
+      ${visEmails.length ? `<div class="space-y-2.5 pt-1"><h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Email Drafts (${visEmails.length})</h3>${mailHtml}</div>` : ""}`;
     if (window.lucide) window.lucide.createIcons();
   }
 
-  // Two clicks: the first arms the button, the second sends
-  async function send(force = false) {
+  // ---------------------------------------------------------------------------
+  // Sending: bulk (filtered or all) & single-segment
+  // ---------------------------------------------------------------------------
+  async function executeSend(segmentCodes, force, triggerBtn, statusTargetId) {
     const p = R.preview;
     if (!p) return;
-    const btn = $("review-send-btn");
-    if (!R.confirmArmed && !force) {
-      R.confirmArmed = true;
-      btn.querySelector("span").innerText = `Confirm: send ${p.emails.length} email(s)`;
-      btn.classList.replace("bg-emerald-600", "bg-rose-600");
-      setTimeout(() => {
-        if (R.confirmArmed && btn.isConnected) { R.confirmArmed = false; btn.querySelector("span").innerText = "Send email"; btn.classList.replace("bg-rose-600", "bg-emerald-600"); }
-      }, 8000);
-      return;
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      const sp = triggerBtn.querySelector("span");
+      if (sp) sp.innerText = "Sending..."; else triggerBtn.innerText = "Sending...";
     }
-    R.confirmArmed = false;
-    btn.disabled = true;
-    btn.querySelector("span").innerText = "Sending...";
-    const result = $("review-send-result");
-    const res = await apiWrite("/api/review/send", { body: JSON.stringify({ previewId: p.previewId, force }) });
+    const res = await apiWrite("/api/review/send", {
+      body: JSON.stringify({ previewId: p.previewId, segmentCodes, force: Boolean(force) })
+    });
     const body = await res.json().catch(() => ({}));
+    const resultEl = $(statusTargetId || "review-send-result");
     if (res.status === 409) {
-      result.innerHTML = `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">${esc(body.error)} <button onclick="ReviewMailer.send(true)" class="ml-2 underline font-semibold">Send again anyway</button></div>`;
-      btn.disabled = false; btn.querySelector("span").innerText = "Send email";
+      if (resultEl) {
+        const arg = JSON.stringify(segmentCodes);
+        resultEl.innerHTML = `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">${esc(body.error)} <button onclick='ReviewMailer._forceSend(${arg}, "${statusTargetId || "review-send-result"}")' class="ml-2 underline font-semibold">Send again anyway</button></div>`;
+      }
+      if (triggerBtn) triggerBtn.disabled = false;
+      renderPreview();
       return;
     }
     if (!res.ok && !body.results) {
-      result.innerHTML = `<p class="text-[11px] text-rose-600">${esc(body.error || `Send failed (HTTP ${res.status})`)}</p>`;
-      btn.disabled = false; btn.querySelector("span").innerText = "Send email";
+      if (resultEl) resultEl.innerHTML = `<p class="text-[11px] text-rose-600">${esc(body.error || `Send failed (HTTP ${res.status})`)}</p>`;
+      if (triggerBtn) triggerBtn.disabled = false;
       return;
     }
-    R.preview = null; // a preview can be sent once
-    result.innerHTML = `
-      <div class="p-3 rounded-xl ${body.failed ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"} border text-[11px]">
-        <div class="font-bold mb-1">${fmt(body.sent)} sent, ${fmt(body.failed)} failed</div>
-        ${body.results.map(r => `<div>${r.status === "sent" ? "✓" : "✕"} ${esc(r.to)} (${esc(r.segment)}, ${fmt(r.calls)} calls)${r.error ? `: <span class="text-rose-700">${esc(r.error)}</span>` : ""}</div>`).join("")}
-      </div>`;
-    btn.querySelector("span").innerText = "Sent";
-    if (window.showToast) showToast(`${body.sent} review email(s) sent`);
+
+    const sentSet = new Set((body.sentSegments || []).map(String));
+    for (const m of p.emails) {
+      if (sentSet.has(String(m.segmentCode)) || sentSet.has(codeKey(m))) m.sent = true;
+    }
+    renderPreview();
+    if (R.activeDraftCode) renderDraftModalBody();
+    const outRes = $(statusTargetId || "review-send-result");
+    if (outRes) {
+      outRes.innerHTML = `
+        <div class="p-3 rounded-xl ${body.failed ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"} border text-[11px]">
+          <div class="font-bold mb-1">${fmt(body.sent)} sent, ${fmt(body.failed)} failed${body.remaining ? ` · ${fmt(body.remaining)} segment email(s) still ready` : ""}</div>
+          ${(body.results || []).map(r => `<div>${r.status === "sent" ? "✓" : "✕"} ${esc(r.to)} (${esc(r.segment)}, ${fmt(r.calls)} calls)${r.error ? `: <span class="text-rose-700">${esc(r.error)}</span>` : ""}</div>`).join("")}
+        </div>`;
+    }
+    if (window.showToast && body.sent) showToast(`${body.sent} review email(s) sent`);
+  }
+
+  function _forceSend(segmentCodes, targetId) {
+    executeSend(segmentCodes, true, null, targetId);
+  }
+
+  // Two-click bulk / filtered send
+  async function send(force = false) {
+    const p = R.preview;
+    if (!p) return;
+    const targets = force ? filteredEmails() : filteredEmails().filter(m => !m.sent);
+    if (!targets.length) return;
+    const btn = $("review-send-btn");
+    if (!R.confirmAll && !force) {
+      R.confirmAll = true;
+      btn.querySelector("span").innerText = `Confirm: send ${targets.length} email(s)`;
+      btn.classList.replace("bg-emerald-600", "bg-rose-600");
+      setTimeout(() => {
+        if (R.confirmAll && btn.isConnected) { R.confirmAll = false; renderPreview(); }
+      }, 8000);
+      return;
+    }
+    R.confirmAll = false;
+    await executeSend(targets.map(codeKey), force, btn, "review-send-result");
+  }
+
+  // Two-click single-segment send
+  async function sendOne(segmentCode, btn) {
+    const p = R.preview;
+    if (!p) return;
+    const m = p.emails.find(x => codeKey(x) === segmentCode);
+    if (!m) return;
+    const force = Boolean(m.sent);
+    if (btn && btn.dataset.armed !== "1") {
+      btn.dataset.armed = "1";
+      btn.dataset.prev = btn.innerText;
+      btn.innerText = force ? "Confirm resend" : "Confirm send";
+      btn.classList.remove("bg-emerald-600", "bg-slate-100", "bg-slate-200");
+      btn.classList.add("bg-rose-600", "text-white");
+      setTimeout(() => {
+        if (btn.isConnected && btn.dataset.armed === "1") {
+          btn.dataset.armed = "";
+          renderPreview();
+        }
+      }, 8000);
+      return;
+    }
+    if (btn) btn.dataset.armed = "";
+    await executeSend([segmentCode], force, btn, "review-send-result");
   }
 
   // ---------------------------------------------------------------------------
-  // QA list editor
+  // Full Email Draft & Call IDs Preview Modal
   // ---------------------------------------------------------------------------
-  // ---- QA mapping by segment ---------------------------------------------
-  const DEFAULT_SEGMENTS = ["PC Male", "PC Female", "O1 Male", "O1 Female", "O2 Male", "O2 Female", "O3 Male", "O3 Female", "O4 Male", "O4 Female", "O5 Male", "O5 Female", "Presales Male"];
-  const normSeg = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  function renderDraftModalBody() {
+    const p = R.preview, code = R.activeDraftCode;
+    if (!p || !code) return;
+    const m = p.emails.find(x => codeKey(x) === code);
+    if (!m) return;
+    const ids = uniqueCallIds(m);
+    $("draft-modal-title").innerText = `Email Draft Preview — ${m.segment}`;
+    const badge = $("draft-modal-badge");
+    badge.className = `px-2 py-0.5 rounded-md text-[10px] font-bold ${m.sent ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"}`;
+    badge.innerText = m.sent ? "Sent ✓" : "Ready to send";
+    $("draft-modal-meta").innerHTML = `To: <strong>${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}</strong> · ${fmt(m.calls)} call(s) (${fmt(ids.length)} unique Call IDs)`;
+
+    $("draft-modal-body").innerHTML = `
+      <div class="bg-white border border-[#EAECF0] rounded-xl p-3">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[11px] font-bold text-slate-700">Call IDs included in this email (${fmt(ids.length)})</span>
+        </div>
+        <div class="font-mono text-[11px] text-slate-700 max-h-24 overflow-y-auto bg-slate-50 border border-slate-100 rounded-lg p-2 break-all">${ids.map(esc).join(", ") || "None"}</div>
+      </div>
+      ${renderDraftDocument(m, p.mail.from)}`;
+
+    const sendBtn = $("draft-modal-send-btn");
+    if (sendBtn) {
+      sendBtn.disabled = !p.mail.ready;
+      sendBtn.dataset.armed = "";
+      sendBtn.className = "px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50";
+      sendBtn.querySelector("span").innerText = m.sent ? "Send again" : `Send ${m.segment} email`;
+    }
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  function openDraft(segmentCode) {
+    R.activeDraftCode = segmentCode;
+    $("draft-modal-status").innerHTML = "";
+    renderDraftModalBody();
+    $("review-draft-modal").classList.remove("hidden");
+  }
+
+  function closeDraft() {
+    R.activeDraftCode = null;
+    $("review-draft-modal").classList.add("hidden");
+  }
+
+  async function copyDraftCallIds() {
+    const p = R.preview, code = R.activeDraftCode;
+    const m = p && p.emails.find(x => codeKey(x) === code);
+    if (!m) return;
+    const text = uniqueCallIds(m).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      $("draft-modal-status").innerHTML = `<span class="text-emerald-700 font-semibold">Copied ${fmt(uniqueCallIds(m).length)} Call ID(s) to clipboard.</span>`;
+    } catch {
+      $("draft-modal-status").innerText = text;
+    }
+  }
+
+  async function sendFromDraft() {
+    const p = R.preview, code = R.activeDraftCode;
+    const m = p && p.emails.find(x => codeKey(x) === code);
+    if (!m) return;
+    const btn = $("draft-modal-send-btn");
+    if (btn && btn.dataset.armed !== "1") {
+      btn.dataset.armed = "1";
+      btn.classList.replace("bg-emerald-600", "bg-rose-600");
+      btn.querySelector("span").innerText = `Confirm: send to ${m.to.length} QA(s)`;
+      return;
+    }
+    if (btn) btn.dataset.armed = "";
+    await executeSend([code], Boolean(m.sent), btn, "draft-modal-status");
+  }
+
+  // ---------------------------------------------------------------------------
+  // QA list editor (QA mapping by segment)
+  // ---------------------------------------------------------------------------
+  const DEFAULT_SEGMENTS = ["PC Male", "PC Female", "O1 Male", "O1 Female", "O2 Male", "O2 Female", "O3 Male", "O3 Female", "O4 Male", "O4 Female", "O5 Male", "O5 Female", "Presales Male", "Presales Female"];
   let MAP = []; // [{ segment, qas: [{ name, email }] }]
 
   function mapFromRecipients(list) {
@@ -238,7 +555,7 @@
   function renderMap() {
     const input = "px-2 py-1 border border-[#EAECF0] rounded-md text-xs w-full";
     $("qa-map-segments").innerHTML = MAP.map((m, i) => `
-      <div data-seg="${i}" class="border border-[#EAECF0] rounded-xl p-3">
+      <div data-seg="${i}" data-segname="${esc(normSeg(m.segment))}" class="border border-[#EAECF0] rounded-xl p-3">
         <div class="flex items-center justify-between mb-2">
           <div class="text-xs font-bold text-slate-900">${esc(m.segment)} <span class="font-normal text-slate-500">(${m.qas.filter(q => q.email).length} QA${m.qas.filter(q => q.email).length === 1 ? "" : "s"})</span></div>
           <button onclick="ReviewMailer.addQa(${i})" class="px-2 py-0.5 rounded-md border border-slate-200 text-[11px] font-semibold hover:bg-slate-50">+ Add QA</button>
@@ -248,7 +565,7 @@
             <input data-f="name" type="text" maxlength="80" placeholder="QA name" value="${esc(q.name)}" class="${input}">
             <input data-f="email" type="email" maxlength="120" placeholder="name@traya.health" value="${esc(q.email)}" class="${input}">
             <button onclick="ReviewMailer.removeQa(${i},${j})" class="px-2 text-slate-400 hover:text-rose-600 text-sm" aria-label="Remove">×</button>
-          </div>`).join("") : '<p class="text-[11px] text-slate-400">No QA yet. Emails for this segment will not be sent.</p>'}
+          </div>`).join("") : '<p class="text-[11px] text-slate-400">No QA yet. This segment is skipped unless you add a QA here.</p>'}
       </div>`).join("");
   }
 
@@ -258,13 +575,21 @@
     msg.innerText = text || "";
   }
 
-  async function openQaList() {
+  async function openQaList(focusSegment) {
     await loadRecipients();
     MAP = mapFromRecipients(R.recipients);
+    if (focusSegment) {
+      const idx = MAP.findIndex(m => normSeg(m.segment) === normSeg(focusSegment));
+      if (idx >= 0 && MAP[idx].qas.length === 0) MAP[idx].qas.push({ name: "", email: "" });
+    }
     renderMap();
     $("qa-list-text").value = R.recipients.map(q => `${q.name}, ${q.email}, ${q.segments.join("; ")}`).join("\n");
     setMsg(SOURCE_NOTE[R.source] || "", "warn");
     $("qa-list-modal").classList.remove("hidden");
+    if (focusSegment) {
+      const card = document.querySelector(`#qa-map-segments [data-segname="${normSeg(focusSegment)}"]`);
+      if (card) { card.scrollIntoView({ block: "center" }); card.classList.add("ring-2", "ring-indigo-400"); }
+    }
   }
   function closeQaList() { $("qa-list-modal").classList.add("hidden"); }
   function addQa(i) { readInputs(); MAP[i].qas.push({ name: "", email: "" }); renderMap(); }
@@ -308,8 +633,14 @@
     $("qa-list-text").value = R.recipients.map(q => `${q.name}, ${q.email}, ${q.segments.join("; ")}`).join("\n");
     const c = $("review-qa-count"); if (c) c.innerText = `(${R.recipients.length})`;
     setMsg(`Saved ${R.recipients.length} QA(s).` + (SOURCE_NOTE[R.source] ? " " + SOURCE_NOTE[R.source] : ""), R.source === "saved_temporary" ? "warn" : "ok");
+    if (R.preview) await preview();
     if (R.source !== "saved_temporary") setTimeout(closeQaList, 900);
   }
 
-  window.ReviewMailer = { disconnectGmail, addQa, removeQa, addSegment, applyPaste, onAnalysis, onShow, preview, send, openQaList, closeQaList, saveQaList, _state: R };
+  window.ReviewMailer = {
+    disconnectGmail, addQa, removeQa, addSegment, applyPaste,
+    onAnalysis, onShow, preview, setPreviewFilter, send, sendOne, _forceSend,
+    openDraft, closeDraft, copyDraftCallIds, sendFromDraft,
+    openQaList, closeQaList, saveQaList, _state: R
+  };
 })();
