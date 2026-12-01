@@ -14,9 +14,22 @@ const CACHE_VERSION = 5; // bump whenever the parsed shape or the parsing rules 
 const DOWNLOADS_DIR = path.join(__dirname, "..", "downloads");
 const COMPACT_CACHE_FILE = path.join(__dirname, "compact_cache.json.gz");
 const SYNC_TIMEOUT_MS = 90 * 1000;
-const CSV_TIMEOUT_MS = 30 * 1000;
+const CSV_TIMEOUT_MS = 60 * 1000;
 const STALE_LOCK_MS = 15 * 60 * 1000;
 const MAX_EXPORT_BYTES = 60 * 1024 * 1024;
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let idx = 0;
+  async function worker() {
+    while (idx < items.length) {
+      const i = idx++;
+      out[i] = await fn(items[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
 
 const READ_OPTS = {
   cellFormula: false,
@@ -282,41 +295,32 @@ class CRMDataService {
         defs.forEach(d => this.setSegmentError(d, `Could not open ${fileName}: ${e.message}`));
         continue;
       }
-      const matched = [];
       for (const def of defs) {
         const sheetName = pickSheetName(available, def.sheetNames);
         if (!sheetName) {
           this.setSegmentError(def, `None of the tabs [${def.sheetNames.join(" | ")}] exist in ${fileName}`);
           continue;
         }
-        matched.push({ def, sheetName });
-      }
-      if (!matched.length) continue;
-
-      let wb = null;
-      try {
-        const targetSheets = [...new Set(matched.map(m => m.sheetName))];
-        wb = XLSX.readFile(filePath, { ...READ_OPTS, sheets: targetSheets });
-        for (const { def, sheetName } of matched) {
-          try {
-            const ws = wb.Sheets[sheetName];
-            const rows = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, raw: true }) : null;
-            const result = parseRows(rows, { segmentId: def.id, overrides: this.overrides });
-            if (!result) {
-              this.setSegmentError(def, `Tab "${sheetName}" has no data rows`);
-              continue;
-            }
-            this.segments.set(def.id, this.buildSegment(def, sheetName, result));
-            parsed++;
-          } catch (e) {
-            console.error(`[Parse] ${def.id}:`, e.message);
-            this.setSegmentError(def, e.message);
+        let wb = null;
+        try {
+          // Load one sheet at a time to stay well within Render's 512 MB RAM ceiling
+          wb = XLSX.readFile(filePath, { ...READ_OPTS, sheets: [sheetName] });
+          const ws = wb.Sheets[sheetName];
+          const rows = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, raw: true }) : null;
+          wb = null;
+          const result = parseRows(rows, { segmentId: def.id, overrides: this.overrides });
+          if (!result) {
+            this.setSegmentError(def, `Tab "${sheetName}" has no data rows`);
+            continue;
           }
+          this.segments.set(def.id, this.buildSegment(def, sheetName, result));
+          parsed++;
+        } catch (e) {
+          console.error(`[Parse] ${def.id}:`, e.message);
+          this.setSegmentError(def, e.message);
+        } finally {
+          wb = null;
         }
-      } catch (e) {
-        matched.forEach(({ def }) => this.setSegmentError(def, e.message));
-      } finally {
-        wb = null;
       }
     }
     if (parsed > 0) {
@@ -419,14 +423,17 @@ class CRMDataService {
             this.syncState.tabHashes = this.syncState.tabHashes || {};
             let totalBytes = 0;
             let anyTabChanged = false;
-            await Promise.all(resolved.map(async ({ def, tab }) => {
-              const csvBuf = await downloadTabCsv(sheet.sheetId, tab.gid);
+            await mapLimit(resolved, 2, async ({ def, tab }) => {
+              let csvBuf = await downloadTabCsv(sheet.sheetId, tab.gid);
               totalBytes += csvBuf.length;
               const h = sha256(csvBuf);
               if (this.syncState.tabHashes[def.id] === h && this.segments.has(def.id)) {
+                csvBuf = null;
                 return; // unchanged tab: skip parsing
               }
-              let wb = XLSX.read(csvBuf.toString("utf-8"), { type: "string", raw: true });
+              const csvStr = csvBuf.toString("utf-8");
+              csvBuf = null;
+              let wb = XLSX.read(csvStr, { type: "string", raw: true });
               const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true });
               wb = null;
               const result = parseRows(rows, { segmentId: def.id, overrides: this.overrides });
@@ -437,7 +444,7 @@ class CRMDataService {
               this.segments.set(def.id, this.buildSegment(def, tab.name, result));
               this.syncState.tabHashes[def.id] = h;
               anyTabChanged = true;
-            }));
+            });
             return {
               result: { id: sheet.id, name: sheet.name, status: "ok", mode: "csv", changed: anyTabChanged, bytes: totalBytes, at: new Date().toISOString() },
               xlsxChanged: null,
@@ -471,7 +478,7 @@ class CRMDataService {
     this.syncing = { startedAt: Date.now(), done: 0, total: sheets.length };
     const startedAt = new Date().toISOString();
     try {
-      const outcomes = await Promise.all(sheets.map(async sheet => {
+      const outcomes = await mapLimit(sheets, 2, async sheet => {
         try {
           return await this.syncOneSheet(sheet);
         } catch (e) {
@@ -485,7 +492,7 @@ class CRMDataService {
         } finally {
           if (this.syncing) this.syncing.done++;
         }
-      }));
+      });
 
       const results = outcomes.map(o => o.result);
       const changedXlsx = outcomes.map(o => o.xlsxChanged).filter(Boolean);

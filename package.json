@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "main": "server/index.js",
   "scripts": {
-    "start": "node --max-old-space-size=450 server/index.js",
+    "start": "node --max-old-space-size=260 server/index.js",
     "test": "node --test tests"
   },
   "keywords": [],

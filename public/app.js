@@ -1183,6 +1183,9 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
           <span class="px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-100 font-medium" title="False N/A (NA Discrepancies)">
             F.NA: <strong class="font-bold">${p.falseNA}</strong>
           </span>
+          <span class="px-2 py-0.5 rounded bg-slate-900 text-white border border-slate-900 font-medium" title="Total Audit Count (TP + TF + FF + FP + T.NA + F.NA)">
+            Total: <strong class="font-bold">${p.truePass + p.trueFail + p.falseFail + p.falsePass + p.trueNA + p.falseNA}</strong>
+          </span>
         </div>
 
         <!-- Filter Action Button -->

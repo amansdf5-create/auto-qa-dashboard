@@ -173,7 +173,7 @@ function startAutoSync() {
       console.error("[Auto-Sync] Unexpected error:", e.message);
     }
   };
-  setTimeout(run, 20 * 1000).unref(); // first sync shortly after boot (Render wakes from sleep stale)
+  setTimeout(run, 5 * 60 * 1000).unref(); // periodic refresh after server settles
   setInterval(run, AUTO_SYNC_MINUTES * 60 * 1000).unref();
 }
 
