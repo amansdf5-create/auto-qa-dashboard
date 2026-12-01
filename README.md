@@ -31,6 +31,25 @@ Upload an Auto QA export (for example `qa_export_summary_*.csv`) or an audit she
 
 Benchmarks: `node scripts/bench-dump.js` (engine) and `BASE_URL=... PASSWORD=... DUMP=file.csv node scripts/bench-api.js` (all APIs).
 
+## Daily fail review emails
+
+On the Parameter Summary tab, after an Auto QA export is uploaded, admins see **Daily fail review emails**:
+
+1. Pick a day (from `evaluated_at`, IST). Defaults: top 5 parameters, at least 10 evaluated calls per parameter.
+2. **Preview emails**: per segment (`group_code`), the top 5 parameters by Fail % for that day, every call that failed any of them, and the split between that segment's QAs (round robin, so counts differ by at most one).
+3. **Send emails** (click twice to confirm). Each QA gets one email from `MAIL_FROM` with a table: Call ID, Segment, Failed parameter(s), QA name.
+
+Guards: a preview can be sent once; sending the same segment and day again needs an explicit "Send again anyway"; every send is logged (`GET /api/review/log`). Segments with no QA mapped are listed as warnings and skipped.
+
+**QA list**: the "QA list" button, one line per QA: `Name, email, Segment; Segment` (segment as shown, for example `O3 Male`, or the code `O3_MALE_PROBEG`). On Render free there is no persistent disk, so also put the list in the `QA_RECIPIENTS` setting (lines separated by `|`); it is used whenever nothing is saved.
+
+**Sending setup** (pick one):
+
+- *Gmail API (recommended)*: uses the existing `GOOGLE_SERVICE_ACCOUNT_JSON`. A Google Workspace admin opens Admin console > Security > Access and data control > API controls > Domain-wide delegation, adds the service account's client ID with scope `https://www.googleapis.com/auth/gmail.send`, and enables the Gmail API in the service account's Google Cloud project. Set `MAIL_FROM`. Runs over HTTPS, so it works on Render free.
+- *SMTP fallback*: turn on 2-step verification for `MAIL_FROM`, create an app password, set `SMTP_PASS` (and `MAIL_TRANSPORT=smtp`). Render free blocks outbound SMTP ports, so this needs a paid instance.
+
+The banner under the panel says which method is active and whether sending is ready. Details: `docs/adr-003-daily-review-emails.md`.
+
 ## Rules (Traya build specification)
 
 - Pass: `p`, `pace`, `p-ass`, or `p` followed by 2 or more of a/s/e. Fail: `f`, or `f` followed by 1 to 5 of a/i/s/l. NA: `na`, `naa`, `n/a`, `n a`, `ma`, `n`. Text after `(` and stray punctuation is ignored. Anything else (`-`, `Incomplete call`, `Language issue`, empty) is blank.

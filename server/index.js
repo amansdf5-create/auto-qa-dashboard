@@ -176,8 +176,10 @@ app.post("/api/pipeline/config", auth.requireAdmin, wrap(req => pipelineService.
 app.post("/api/pipeline/config/reset", auth.requireAdmin, wrap(() => pipelineService.resetConfig()));
 
 // Dump analyser: upload an Auto QA or audit dump and get Pass / Fail / NA counts per parameter
-const { createDumpRouter } = require("./dump/routes");
-app.use("/api/dump", createDumpRouter({ requireViewer: auth.requireViewer }));
+const { createDumpRouter, createReviewRouter } = require("./dump/routes");
+app.use("/api/dump", createDumpRouter({ requireViewer: auth.requireViewer, requireAdmin: auth.requireAdmin }));
+// Daily fail review emails (admin): QA list, send, log
+app.use("/api/review", createReviewRouter({ requireAdmin: auth.requireAdmin }));
 
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 

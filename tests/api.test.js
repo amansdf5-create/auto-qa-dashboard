@@ -258,3 +258,75 @@ test("bad dump files get a clear error, not a crash", async () => {
   const r3 = await uploadDump(cookie, "", "empty.csv");
   assert.equal(r3.status, 400);
 });
+
+// ---------------------------------------------------------------------------
+// Daily fail review emails
+// ---------------------------------------------------------------------------
+const { startFakeSmtp } = require("./helpers/fakeSmtp");
+const REVIEW_DUMP = (() => {
+  const head = "evaluation_id,call_id,agent_name,group_code,evaluated_at,qa_score,is_critical_fail,Tone,Probing";
+  const d = "Sun Nov 29 2026 10:00:00 GMT+0000 (Coordinated Universal Time)";
+  const rows = [];
+  for (let i = 0; i < 12; i++) rows.push(`e${i},vce-${i},Agent,O3_MALE_PROBEG,${d},50,false,${i < 6 ? "0.00 / 0P / 1F / 0NA" : "5.00 / 1P / 0F / 0NA"},4.00 / 1P / 0F / 0NA`);
+  return [head, ...rows].join("\n");
+})();
+
+test("review emails are admin only", async () => {
+  const { cookie } = await login("viewer-password-123");
+  assert.equal((await call("GET", "/api/review/recipients", { cookie })).status, 403);
+  const up = await uploadDump(cookie, REVIEW_DUMP, "export.csv");
+  assert.equal((await call("POST", `/api/dump/${up.body.id}/review/preview`, { cookie, body: { date: "2026-11-29" } })).status, 403);
+  assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: "x" } })).status, 403);
+});
+
+test("QA list is validated and saved", async () => {
+  const { cookie } = await login("admin-password-456");
+  const bad = await call("POST", "/api/review/recipients", { cookie, body: { recipients: [{ name: "A", email: "nope", segments: ["O3 Male"] }] } });
+  assert.equal(bad.status, 400);
+  const ok = await call("POST", "/api/review/recipients", { cookie, body: { recipients: [{ name: "Priya Shah", email: "priya@example.com", segments: ["O3 Male"] }, { name: "Rohit Rao", email: "rohit@example.com", segments: "O3_MALE_PROBEG" }] } });
+  assert.equal(ok.status, 200);
+  assert.equal((await call("GET", "/api/review/recipients", { cookie })).body.recipients.length, 2);
+});
+
+test("preview, send, duplicate guard and send log", async () => {
+  const { cookie } = await login("admin-password-456");
+  const up = await uploadDump(cookie, REVIEW_DUMP, "export.csv");
+  const id = up.body.id;
+  const days = await call("GET", `/api/dump/${id}/review/days`, { cookie });
+  assert.deepEqual(days.body.days, [{ date: "2026-11-29", calls: 12 }]);
+
+  // not set up yet: preview works, send refuses
+  delete process.env.MAIL_FROM; delete process.env.SMTP_PASS; delete process.env.MAIL_TRANSPORT;
+  let pv = await call("POST", `/api/dump/${id}/review/preview`, { cookie, body: { date: "2026-11-29", topN: 5, minEvaluated: 10 } });
+  assert.equal(pv.status, 200);
+  assert.equal(pv.body.mail.ready, false);
+  assert.deepEqual(pv.body.segments[0].topParameters.map(t => t.name), ["Tone"]);
+  assert.equal(pv.body.emails.length, 2);
+  assert.deepEqual(pv.body.emails.map(e => e.calls), [3, 3]);
+  assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } })).status, 400);
+
+  // with a mail server
+  const smtp = await startFakeSmtp({ password: "app-pass" });
+  Object.assign(process.env, { MAIL_FROM: "sender@traya.health", MAIL_TRANSPORT: "smtp", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_USER: "sender@traya.health", SMTP_PASS: "app-pass" });
+  try {
+    pv = await call("POST", `/api/dump/${id}/review/preview`, { cookie, body: { date: "2026-11-29" } });
+    assert.equal(pv.body.mail.ready, true);
+    const sent = await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } });
+    assert.equal(sent.status, 200);
+    assert.equal(sent.body.sent, 2);
+    assert.deepEqual(smtp.messages.map(m => m.to[0]).sort(), ["priya@example.com", "rohit@example.com"]);
+    assert.match(smtp.messages[0].data, /Subject: Auto QA fails to review: O3 Male, 29 November 2026 \(3 calls\)/);
+    // the same preview cannot be sent twice
+    assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } })).status, 404);
+    // same day and segment again needs force
+    pv = await call("POST", `/api/dump/${id}/review/preview`, { cookie, body: { date: "2026-11-29" } });
+    assert.equal(pv.body.alreadySent.length, 1);
+    assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } })).status, 409);
+    assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId, force: true } })).status, 200);
+    const log = await call("GET", "/api/review/log", { cookie });
+    assert.equal(log.body.log.filter(l => l.status === "sent").length, 4);
+  } finally {
+    smtp.close();
+    for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
+  }
+});

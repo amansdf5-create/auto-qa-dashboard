@@ -13,7 +13,7 @@ const SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 
 let account = null;
-let cached = { token: null, exp: 0 };
+let cached = new Map(); // "scope|subject" -> { token, exp }
 
 function loadAccount() {
   if (account !== null) return account;
@@ -32,19 +32,24 @@ function loadAccount() {
   return account;
 }
 
-function signJwt(acc, nowSec) {
+// subject: the Workspace user to act as (domain-wide delegation), e.g. for sending Gmail
+function signJwt(acc, nowSec, scope = SCOPE, subject = null) {
   const enc = o => Buffer.from(JSON.stringify(o)).toString("base64url");
   const head = enc({ alg: "RS256", typ: "JWT" });
-  const claims = enc({ iss: acc.email, scope: SCOPE, aud: TOKEN_URL, iat: nowSec, exp: nowSec + 3600 });
+  const body = { iss: acc.email, scope, aud: TOKEN_URL, iat: nowSec, exp: nowSec + 3600 };
+  if (subject) body.sub = subject;
+  const claims = enc(body);
   const signature = crypto.createSign("RSA-SHA256").update(`${head}.${claims}`).sign(acc.key).toString("base64url");
   return `${head}.${claims}.${signature}`;
 }
 
-async function getAccessToken() {
+async function getAccessToken({ scope = SCOPE, subject = null } = {}) {
   const acc = loadAccount();
   if (!acc) return null;
-  if (cached.token && Date.now() < cached.exp - 5 * 60 * 1000) return cached.token;
-  const assertion = signJwt(acc, Math.floor(Date.now() / 1000));
+  const key = `${scope}|${subject || ""}`;
+  const hit = cached.get(key);
+  if (hit && Date.now() < hit.exp - 5 * 60 * 1000) return hit.token;
+  const assertion = signJwt(acc, Math.floor(Date.now() / 1000), scope, subject);
   const res = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -52,12 +57,15 @@ async function getAccessToken() {
     signal: AbortSignal.timeout(20000)
   });
   if (!res.ok) {
-    cached = { token: null, exp: 0 };
-    throw Object.assign(new Error(`Google sign-in for the service account failed (HTTP ${res.status})`), { code: res.status });
+    cached.delete(key);
+    let detail = "";
+    try { detail = (await res.json()).error_description || ""; } catch (e) { /* no body */ }
+    throw Object.assign(new Error(`Google sign-in for the service account failed (HTTP ${res.status}${detail ? `: ${detail}` : ""})`), { code: res.status });
   }
   const body = await res.json();
-  cached = { token: body.access_token, exp: Date.now() + (Number(body.expires_in) || 3600) * 1000 };
-  return cached.token;
+  const entry = { token: body.access_token, exp: Date.now() + (Number(body.expires_in) || 3600) * 1000 };
+  cached.set(key, entry);
+  return entry.token;
 }
 
 // Headers to add to a Google export request ({} when no service account is configured)
@@ -71,4 +79,4 @@ function serviceAccountEmail() {
   return acc ? acc.email : null;
 }
 
-module.exports = { authHeaders, serviceAccountEmail, _internals: { signJwt, reset: () => { account = null; cached = { token: null, exp: 0 }; } } };
+module.exports = { authHeaders, getAccessToken, serviceAccountEmail, _internals: { signJwt, reset: () => { account = null; cached = new Map(); } } };

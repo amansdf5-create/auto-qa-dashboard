@@ -23,6 +23,18 @@ services:
       # Optional: share sheets privately with a Google service account instead of public links
       - key: GOOGLE_SERVICE_ACCOUNT_JSON
         sync: false
+      # Daily fail review emails (Parameter Summary tab, admin only)
+      - key: MAIL_FROM            # mailbox the emails are sent from
+        value: ashutoshbajpai@traya.health
+      - key: MAIL_FROM_NAME       # display name and email sign-off
+        value: Ashutosh Bajpai
+      - key: MAIL_TRANSPORT       # auto (default) | gmail_api | smtp
+        value: auto
+      - key: QA_RECIPIENTS        # "Name, email, Segment; Segment" per QA, separated by |
+        sync: false
+      # Only for the SMTP fallback (Gmail app password of MAIL_FROM):
+      - key: SMTP_PASS
+        sync: false
       # Optional: path of a mounted persistent disk so transcript-error flags and
       # threshold changes survive restarts (Render Disks are a paid feature)
       - key: DATA_DIR

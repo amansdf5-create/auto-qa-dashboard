@@ -142,6 +142,7 @@
     $("dump-empty").classList.toggle("hidden", !!u);
     $("dump-export-btn").disabled = !u;
     $("dump-clear-btn").disabled = !u;
+    if (window.ReviewMailer) window.ReviewMailer.onAnalysis(u ? S.id : null, u);
     if (!u || !s) return;
 
     // File and detection strip

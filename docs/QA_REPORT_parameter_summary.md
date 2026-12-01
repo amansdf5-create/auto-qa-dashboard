@@ -142,3 +142,19 @@ The engine's counts were checked against an independent Python calculation of th
 2. Check the new tab visually in a browser.
 3. Decide whether only admins should be allowed to upload dumps (currently any logged-in user can).
 4. The sample file contains customer names and agent emails. It is not included in this bundle or used in the tests (the tests use made-up rows in the same format).
+
+## Addendum: daily fail review emails (1 December 2026)
+
+Environment: local Node 22, headless Chromium, sample export (13,000+ calls, 35 parameters), fake SMTP server in place of Gmail.
+
+| Step | Time |
+|---|---|
+| computeReview, one day, all segments (server) | 12 ms |
+| Preview request, server and client render | 20 ms (client measured), 47 ms click to rendered |
+| Send 2 emails (SMTP, 77 calls each, about 67 KB per email) | 75 ms |
+
+Checked on 29 November 2026, O3 Male: 179 calls; top 5 parameters Traya Referral Program 40.22%, App Reiteration 35.75%, Acknowledgment 32.96%, Objection Handling 32.96%, SOP Side effects and No results 32.40%; 154 failed calls split 77 and 77 between two test QAs. Matches an independent Python calculation exactly. No page errors.
+
+Automated tests added: 11 unit tests (ranking, minimum evaluated calls, split, warnings, email escaping, MIME header injection, SMTP client against a fake server, JWT `sub` claim, QA list validation and environment fallback) and 3 API tests (admin only, QA list validation, preview to send to duplicate guard to log). Full suite: 72 passing.
+
+Not tested here: real Gmail API delivery (needs the Workspace delegation step). Run one preview and send to yourself first after setup.

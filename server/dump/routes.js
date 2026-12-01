@@ -16,6 +16,8 @@ const path = require("path");
 const XLSX = require("xlsx");
 const { parseCsv } = require("./csv");
 const engine = require("./engine");
+const review = require("./review");
+const mailer = require("../mailer");
 
 // Render free plan runs with a 260 MB heap. Peak heap while analysing is about 3 MB per MB of file
 // for the Auto QA export, 9 MB for short-cell files and 12 MB for JSON-output files, so uploads are
@@ -92,7 +94,7 @@ function timing(res, parts) {
 }
 
 // ---------------------------------------------------------------------------
-function createDumpRouter({ requireViewer }) {
+function createDumpRouter({ requireViewer, requireAdmin }) {
   const router = express.Router();
   const raw = express.raw({ type: "application/octet-stream", limit: `${MAX_UPLOAD_MB}mb` });
 
@@ -160,6 +162,8 @@ function createDumpRouter({ requireViewer }) {
     }
   });
 
+  if (requireAdmin) addReviewRoutes(router, { requireAdmin });
+
   router.delete("/:id", requireViewer, (req, res) => {
     try {
       getOwned(req);
@@ -173,4 +177,111 @@ function createDumpRouter({ requireViewer }) {
   return router;
 }
 
-module.exports = { createDumpRouter, _internals: { store, readUpload, cleanQuery } };
+// ---------------------------------------------------------------------------
+// Daily fail review emails (admin only)
+//   GET  /api/dump/:id/review/days                 days in the file with call counts
+//   POST /api/dump/:id/review/preview              { date, topN, minEvaluated, dueBy } -> drafted emails
+//   POST /api/review/send                          { previewId, force } -> sends exactly the previewed emails
+//   GET  /api/review/recipients | POST same         QA list (name, email, segments)
+//   GET  /api/review/log                           last 200 sends
+//   GET  /api/review/mail-status                   which transport is set up
+// ---------------------------------------------------------------------------
+const previews = new Map(); // previewId -> { owner, emails, date, createdAt }
+const PREVIEW_TTL_MS = 30 * 60 * 1000;
+function sweepPreviews() {
+  const now = Date.now();
+  for (const [k, v] of previews) if (now - v.createdAt > PREVIEW_TTL_MS) previews.delete(k);
+}
+
+function addReviewRoutes(router, { requireAdmin }) {
+  router.get("/:id/review/days", requireAdmin, (req, res) => {
+    try {
+      res.json({ days: review.availableDays(getOwned(req).analysis) });
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+
+  router.post("/:id/review/preview", requireAdmin, (req, res) => {
+    const t0 = process.hrtime.bigint();
+    try {
+      const e = getOwned(req);
+      const b = req.body || {};
+      const dueBy = String(b.dueBy || "end of day tomorrow").replace(/[\r\n<>]/g, " ").slice(0, 60);
+      const result = review.computeReview(e.analysis, { date: String(b.date || ""), topN: b.topN, minEvaluated: b.minEvaluated });
+      const senderName = (process.env.MAIL_SIGNATURE || process.env.MAIL_FROM_NAME || "").trim();
+      const drafted = result.emails.map(m => ({ ...m, ...review.draftEmail(m, { senderName, dueBy }) }));
+      sweepPreviews();
+      const previewId = crypto.randomBytes(12).toString("base64url");
+      previews.set(previewId, { owner: ownerOf(req), emails: drafted, date: result.date, createdAt: Date.now() });
+      const already = result.segments.map(sg => ({ segment: sg.label, code: sg.code, sends: review.alreadySent(sg.code, result.date).length }));
+      timing(res, { review: Number(process.hrtime.bigint() - t0) / 1e6 });
+      res.json({
+        previewId,
+        date: result.date,
+        topN: result.topN,
+        minEvaluated: result.minEvaluated,
+        segments: result.segments,
+        warnings: result.warnings,
+        alreadySent: already.filter(a => a.sends > 0),
+        mail: mailer.status(),
+        emails: drafted.map(m => ({ to: m.to, segment: m.segment, calls: m.rows.length, subject: m.subject, html: m.html, rows: m.rows.map(r => ({ callId: r.callId, segment: r.segment, failedParameters: r.failedParameters, qaName: r.qaName })) }))
+      });
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message });
+    }
+  });
+}
+
+function createReviewRouter({ requireAdmin }) {
+  const router = express.Router();
+
+  router.get("/mail-status", requireAdmin, (req, res) => res.json(mailer.status()));
+
+  router.get("/recipients", requireAdmin, (req, res) => res.json({ recipients: review.getRecipients(), source: review.recipientsSource() }));
+  router.post("/recipients", requireAdmin, (req, res) => {
+    try {
+      res.json({ recipients: review.saveRecipients((req.body || {}).recipients, mailer.EMAIL_RE), source: review.recipientsSource() });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  router.get("/log", requireAdmin, (req, res) => res.json({ log: review.readLog().slice(-200).reverse() }));
+
+  router.post("/send", requireAdmin, async (req, res) => {
+    try {
+      const { previewId, force } = req.body || {};
+      sweepPreviews();
+      const p = previews.get(String(previewId || ""));
+      if (!p || p.owner !== ownerOf(req)) return res.status(404).json({ error: "Preview expired. Click Preview again." });
+      const st = mailer.status();
+      if (!st.ready) return res.status(400).json({ error: "Email sending is not set up on the server yet (MAIL_FROM plus a Google service account or SMTP app password).", mail: st });
+      const dupes = [...new Set(p.emails.map(m => m.segmentCode))].filter(code => review.alreadySent(code, p.date).length);
+      if (dupes.length && !force) {
+        return res.status(409).json({ error: `Emails for ${dupes.map(review.segmentLabel).join(", ")} on ${p.date} were already sent. Send again only if you mean to.`, duplicates: dupes });
+      }
+      previews.delete(String(previewId)); // one send per preview
+      const results = [];
+      for (const m of p.emails) {
+        const t0 = Date.now();
+        try {
+          const r = await mailer.send({ to: [m.to], subject: m.subject, text: m.text, html: m.html });
+          results.push({ to: m.to.email, segment: m.segment, calls: m.rows.length, status: "sent", ms: Date.now() - t0, messageId: r.id || null });
+        } catch (e) {
+          results.push({ to: m.to.email, segment: m.segment, calls: m.rows.length, status: "failed", ms: Date.now() - t0, error: e.message });
+        }
+      }
+      const by = req.session ? req.session.r : "unknown";
+      review.appendLog(results.map((r, i) => ({ at: new Date().toISOString(), by, date: p.date, segment: r.segment, segmentCode: p.emails[i].segmentCode, to: r.to, calls: r.calls, status: r.status, error: r.error || null, messageId: r.messageId || null })));
+      const sent = results.filter(r => r.status === "sent").length;
+      res.status(sent ? 200 : 502).json({ sent, failed: results.length - sent, results });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  return router;
+}
+
+module.exports = { createDumpRouter, createReviewRouter, _internals: { store, readUpload, cleanQuery, previews } };
