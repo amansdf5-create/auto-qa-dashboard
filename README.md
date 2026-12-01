@@ -18,6 +18,19 @@ Compares Auto QA verdicts with manual audit verdicts for 14 segments across 5 Go
 
 The dashboard and the pipeline both read the same parsed data, so they always show the same numbers.
 
+## Parameter Summary tab
+
+Upload an Auto QA export (for example `qa_export_summary_*.csv`) or an audit sheet and get Pass, Fail, NA and Null counts and percentages per parameter, at call level (one rolled-up verdict per call) or sub-parameter check level, with date, week, agent, auditor and template breakdowns and a CSV export. Files are analysed in memory and never saved. Design: `docs/adr-002-parameter-summary.md`. Timings: `docs/QA_REPORT_parameter_summary.md`.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `DUMP_MAX_MB` | 20 | Upload size limit |
+| `DUMP_MEMORY_MB` | 60 | Memory for stored analyses (oldest dropped first) |
+| `DUMP_TTL_MINUTES` | 60 | How long an analysis stays available |
+| `DUMP_MAX_ANALYSES` | 6 | Stored analyses in total (2 per session) |
+
+Benchmarks: `node scripts/bench-dump.js` (engine) and `BASE_URL=... PASSWORD=... DUMP=file.csv node scripts/bench-api.js` (all APIs).
+
 ## Rules (Traya build specification)
 
 - Pass: `p`, `pace`, `p-ass`, or `p` followed by 2 or more of a/s/e. Fail: `f`, or `f` followed by 1 to 5 of a/i/s/l. NA: `na`, `naa`, `n/a`, `n a`, `ma`, `n`. Text after `(` and stray punctuation is ignored. Anything else (`-`, `Incomplete call`, `Language issue`, empty) is blank.

@@ -181,7 +181,7 @@ async function startApp() {
   // Handle URL hash view if present
   if (window.location.hash) {
     const view = window.location.hash.replace("#", "").toLowerCase();
-    if (["dashboard", "vertical", "calls", "auditors", "pipeline"].includes(view)) {
+    if (["dashboard", "vertical", "calls", "auditors", "pipeline", "dumps"].includes(view)) {
       switchView(view);
     }
   }
@@ -1662,13 +1662,16 @@ function switchView(viewName) {
   document.getElementById("view-auditors").classList.toggle("hidden", viewName !== "auditors");
   const viewPipeline = document.getElementById("view-pipeline");
   if (viewPipeline) viewPipeline.classList.toggle("hidden", viewName !== "pipeline");
+  const viewDumps = document.getElementById("view-dumps");
+  if (viewDumps) viewDumps.classList.toggle("hidden", viewName !== "dumps");
 
   const titles = {
     dashboard: "Dashboard",
     vertical: "Accuracy (Vertical)",
     calls: "Call Explorer",
     auditors: "Auditors Hub",
-    pipeline: "Accuracy Pipeline"
+    pipeline: "Accuracy Pipeline",
+    dumps: "Parameter Summary"
   };
   const pageTitle = document.getElementById("page-title");
   if (pageTitle) pageTitle.innerText = titles[viewName] || "Dashboard";
@@ -1678,6 +1681,7 @@ function switchView(viewName) {
   } catch (e) {}
 
   if (viewName === "vertical") renderVerticalAccuracy();
+  if (viewName === "dumps" && window.DumpAnalyzer) window.DumpAnalyzer.onShow();
   if (viewName === "pipeline") {
     loadPipelineConfig();
     loadPipelineData(state.currentSegment);

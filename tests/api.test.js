@@ -186,3 +186,75 @@ test("unknown segment and call return 404, not a crash", async () => {
   assert.equal((await call("GET", "/api/call/pc-male/not-a-call", { cookie })).status, 404);
   assert.equal((await call("GET", "/api/nope", { cookie })).status, 404);
 });
+
+// ---------------------------------------------------------------------------
+// Parameter Summary (dump analyser)
+// ---------------------------------------------------------------------------
+const DUMP = [
+  "call_id,evaluated_at,agent_name,template,Opening > Greeting,Opening > Name,Tone",
+  "1,2026-11-28 10:00,Asha,O1,Pass,Fail,Pass",
+  "2,2026-11-28 11:00,Asha,O1,Pass,Pass,Fail",
+  "3,2026-11-29 11:00,Ravi,O2,NA,NA,NA"
+].join("\n");
+
+async function uploadDump(cookie, body = DUMP, name = "dump.csv", origin = true) {
+  const res = await fetch(`${base}/api/dump/upload?name=${encodeURIComponent(name)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", ...(origin ? { Origin: base } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+    body
+  });
+  return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
+}
+
+test("dump upload needs a login and the dashboard as origin", async () => {
+  assert.equal((await uploadDump(null)).status, 401);
+  const { cookie } = await login("viewer-password-123");
+  assert.equal((await uploadDump(cookie, DUMP, "dump.csv", false)).status, 403);
+});
+
+test("dump upload returns per-parameter counts with rolled-up sub-parameters", async () => {
+  const { cookie } = await login("viewer-password-123");
+  const r = await uploadDump(cookie);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.layout, "wide");
+  assert.equal(r.body.meta.calls, 3);
+  const o = r.body.summary.parameters.find(p => p.name === "Opening");
+  assert.deepEqual([o.pass, o.fail, o.na], [1, 1, 1]);
+  assert.match(r.headers.get("server-timing") || "", /parse;dur=\d+/);
+  assert.equal(r.headers.get("cache-control"), "no-store");
+});
+
+test("dump summary filters, breakdown, export and delete", async () => {
+  const { cookie } = await login("viewer-password-123");
+  const { body } = await uploadDump(cookie);
+  const id = body.id;
+  const byAgent = await call("GET", `/api/dump/${id}/summary?groupBy=agent&agent=Asha`, { cookie });
+  assert.equal(byAgent.status, 200);
+  assert.equal(byAgent.body.calls, 2);
+  assert.deepEqual(byAgent.body.groups.map(g => g.key), ["Asha"]);
+  const csv = await fetch(`${base}/api/dump/${id}/export.csv`, { headers: { Cookie: cookie } });
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get("content-disposition"), /attachment; filename="dump_parameter_summary.csv"/);
+  assert.match(await csv.text(), /Opening,2,1,1,1,0,3/);
+  assert.equal((await call("DELETE", `/api/dump/${id}`, { cookie })).status, 200);
+  assert.equal((await call("GET", `/api/dump/${id}/summary`, { cookie })).status, 404);
+});
+
+test("an analysis is private to the session that uploaded it", async () => {
+  const a = await login("viewer-password-123");
+  const b = await login("viewer-password-123");
+  const { body } = await uploadDump(a.cookie);
+  assert.equal((await call("GET", `/api/dump/${body.id}/summary`, { cookie: b.cookie })).status, 404);
+  assert.equal((await call("GET", `/api/dump/${body.id}/summary`, { cookie: a.cookie })).status, 200);
+});
+
+test("bad dump files get a clear error, not a crash", async () => {
+  const { cookie } = await login("viewer-password-123");
+  const r1 = await uploadDump(cookie, "name,city\nA,Pune\n");
+  assert.equal(r1.status, 400);
+  assert.match(r1.body.error, /parameter columns/);
+  const r2 = await uploadDump(cookie, Buffer.from([0, 1, 2, 3, 0, 5]), "x.bin");
+  assert.equal(r2.status, 400);
+  const r3 = await uploadDump(cookie, "", "empty.csv");
+  assert.equal(r3.status, 400);
+});

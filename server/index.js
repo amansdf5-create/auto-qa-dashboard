@@ -6,6 +6,7 @@ const dataService = require("./dataService");
 const PipelineService = require("./pipelineService");
 const store = require("./store");
 const auth = require("./auth");
+const { jsonGzip, staticGzip } = require("./compress");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -14,6 +15,7 @@ const AUTO_SYNC_MINUTES = Math.max(0, Number(process.env.AUTO_SYNC_MINUTES || 30
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "100kb" }));
+app.use("/api", jsonGzip);
 // Content Security Policy: scripts only from this site and the 3 pinned libraries, data only
 // from this site (connect-src 'self'), so an injected script could not send data elsewhere.
 // 'unsafe-inline' is needed for the page's inline onclick handlers; 'unsafe-eval' for the Tailwind CDN.
@@ -98,7 +100,32 @@ app.get("/api/segments", auth.requireViewer, wrap(req => {
   const list = dataService.getSegmentsList();
   return isAdmin(req) ? list : list.map(({ sheetUrl, ...rest }) => rest);
 }));
-app.get("/api/segment/:segmentId/full", auth.requireViewer, wrap(req => dataService.getSegmentFullData(req.params.segmentId)));
+// The full segment payload is the largest response (about 1.7 MB of JSON for PC Male); keep it
+// serialised and gzipped until the data changes instead of rebuilding it on every load
+const fullCache = new Map();
+app.get("/api/segment/:segmentId/full", auth.requireViewer, (req, res) => {
+  try {
+    const id = req.params.segmentId;
+    const key = `${id}|${dataService.dataVersion}`;
+    let hit = fullCache.get(key);
+    if (!hit) {
+      const text = JSON.stringify(dataService.getSegmentFullData(id));
+      hit = { text, gz: require("zlib").gzipSync(text, { level: 6 }) };
+      for (const k of fullCache.keys()) if (k.startsWith(`${id}|`)) fullCache.delete(k);
+      fullCache.set(key, hit);
+    }
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Vary", "Accept-Encoding");
+    if (/\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) {
+      res.setHeader("Content-Encoding", "gzip");
+      res.end(hit.gz);
+    } else {
+      res.end(hit.text);
+    }
+  } catch (e) {
+    res.status(e.status || 400).json({ error: e.message });
+  }
+});
 app.get("/api/call/:segmentId/:callId", auth.requireViewer, wrap(req => dataService.getCallDetails(req.params.segmentId, req.params.callId)));
 app.get("/api/sheets", auth.requireAdmin, wrap(req => dataService.getAvailableSheets(String(req.query.file || ""))));
 app.get("/api/sheet-links", auth.requireAdmin, wrap(() => dataService.getSyncStatus().sheets.map(s => ({ name: s.name, url: s.url }))));
@@ -148,12 +175,17 @@ app.post("/api/upload-excel", auth.requireAdmin, (req, res) => {
 app.post("/api/pipeline/config", auth.requireAdmin, wrap(req => pipelineService.saveConfig(req.body)));
 app.post("/api/pipeline/config/reset", auth.requireAdmin, wrap(() => pipelineService.resetConfig()));
 
+// Dump analyser: upload an Auto QA or audit dump and get Pass / Fail / NA counts per parameter
+const { createDumpRouter } = require("./dump/routes");
+app.use("/api/dump", createDumpRouter({ requireViewer: auth.requireViewer }));
+
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 
 // ---------------------------------------------------------------------------
 // Static client
 // ---------------------------------------------------------------------------
 const publicDir = path.join(__dirname, "..", "public");
+app.use(staticGzip(publicDir));
 app.use(express.static(publicDir, { maxAge: "5m" }));
 app.use((req, res) => res.sendFile(path.join(publicDir, "index.html")));
 

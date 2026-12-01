@@ -358,6 +358,7 @@ class CRMDataService {
     console.warn(`[Parse] ${def.id}: ${message}`);
     const existing = this.segments.get(def.id);
     if (existing) existing.error = message; // keep last good data, but surface the problem
+    this.dataVersion++;
   }
 
   // Applies only the overrides that exist (keys are "<segment>_<callId>" or "<segment>_<callId>_<parameter>")
@@ -582,6 +583,14 @@ class CRMDataService {
   }
 
   getSegmentsList() {
+    // Cached until the data changes (sync, parse or transcript-error toggle)
+    if (this._listCache && this._listCache.version === this.dataVersion) return this._listCache.list;
+    const list = this._buildSegmentsList();
+    this._listCache = { version: this.dataVersion, list };
+    return list;
+  }
+
+  _buildSegmentsList() {
     return [...this.segments.values()].map(seg => {
       const t = confusion(seg.calls, seg.parameters.map(p => p.name));
       const r = rates(t);
