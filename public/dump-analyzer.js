@@ -157,7 +157,7 @@
       ["Dates", m.dateRange ? `${m.dateRange.from} to ${m.dateRange.to}` : "No date column"],
       ["Processed", `${ms(u.clientTotalMs)} (server ${ms(u.timings.parseMs + u.timings.analyzeMs + u.timings.summarizeMs)})`]
     ];
-    $("dump-meta").innerHTML = chips.map(([k, v]) => `<div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-[#EAECF0]"><div class="text-[10px] font-semibold text-slate-500">${esc(k)}</div><div class="text-[11px] font-bold text-slate-900 break-all">${esc(v)}</div></div>`).join("");
+    $("dump-meta").innerHTML = chips.map(([k, v]) => `<div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-[#EAECF0] min-w-0"><div class="text-[10px] font-semibold text-slate-500">${esc(k)}</div><div class="text-[11px] font-bold text-slate-900 break-words">${esc(v)}</div></div>`).join("");
     const notes = [...(m.warnings || [])];
     if (m.undatedCalls && m.dateRange) notes.push(`${fmt(m.undatedCalls)} call(s) have no readable date and are left out when a date filter is set.`);
     if (m.unmappedValues && m.unmappedValues.length) notes.push(`Text that is not Pass, Fail or NA is counted as Null: ${m.unmappedValues.slice(0, 6).map(x => `"${x.value}" (${fmt(x.count)})`).join(", ")}.`);
