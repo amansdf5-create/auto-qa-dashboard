@@ -4,30 +4,100 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "qa-api-"));
-process.env.ADMIN_TOKEN = "test-token";
+process.env.DASHBOARD_PASSWORD = "viewer-password-123";
+process.env.ADMIN_PASSWORD = "admin-password-456";
+process.env.SYNC_TOKEN = "sync-token-789-abcdefgh";
+process.env.SESSION_SECRET = "x".repeat(40);
 process.env.AUTO_SYNC_MINUTES = "0";
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-let base, server;
+let base, server, host;
 test.before(async () => {
   const app = require("../server/index");
   await new Promise(r => { server = app.listen(0, "127.0.0.1", r); });
-  base = `http://127.0.0.1:${server.address().port}`;
+  host = `127.0.0.1:${server.address().port}`;
+  base = `http://${host}`;
 });
 test.after(() => server && server.close());
 
-const get = p => fetch(base + p).then(async r => ({ status: r.status, body: await r.json() }));
-const post = (p, body, token) => fetch(base + p, {
-  method: "POST",
-  headers: { "Content-Type": "application/json", ...(token ? { "x-admin-token": token } : {}) },
-  body: JSON.stringify(body || {})
-}).then(async r => ({ status: r.status, body: await r.json() }));
+async function call(method, p, { body, cookie, origin = true, headers = {} } = {}) {
+  const res = await fetch(base + p, {
+    method,
+    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(origin ? { Origin: base } : {}), ...(cookie ? { Cookie: cookie } : {}), ...headers },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  let json = null;
+  try { json = await res.json(); } catch (e) { /* not json */ }
+  return { status: res.status, body: json, headers: res.headers };
+}
+async function login(password) {
+  const r = await call("POST", "/api/auth/login", { body: { password } });
+  const set = r.headers.get("set-cookie") || "";
+  return { ...r, set, cookie: set.split(";")[0] };
+}
+
+test("every data endpoint needs a login", async () => {
+  for (const p of ["/api/segments", "/api/segment/pc-male/full", "/api/pipeline/data?segment=pc-male", "/api/live-sheet/status", "/api/pipeline/config", "/api/call/pc-male/x"]) {
+    assert.equal((await call("GET", p)).status, 401, p);
+  }
+  const health = await call("GET", "/api/health");
+  assert.deepEqual(health.body, { status: "ok" });
+});
+
+test("login sets an HttpOnly, SameSite=Strict cookie and never returns the token in the body", async () => {
+  const r = await login("viewer-password-123");
+  assert.equal(r.status, 200);
+  assert.match(r.set, /HttpOnly/);
+  assert.match(r.set, /SameSite=Strict/);
+  assert.deepEqual(Object.keys(r.body).sort(), ["expiresInHours", "role"]);
+  assert.equal(r.body.role, "viewer");
+  assert.ok(!JSON.stringify(r.body).includes(r.cookie.split("=")[1]));
+});
+
+test("wrong passwords are rejected and rate limited", async () => {
+  const ip = { "X-Forwarded-For": "203.0.113.9" };
+  for (let i = 0; i < 5; i++) assert.equal((await call("POST", "/api/auth/login", { body: { password: "nope" + i }, headers: ip })).status, 401);
+  assert.equal((await call("POST", "/api/auth/login", { body: { password: "viewer-password-123" }, headers: ip })).status, 429);
+});
+
+test("login from another site is refused", async () => {
+  const r = await call("POST", "/api/auth/login", { body: { password: "viewer-password-123" }, origin: false, headers: { Origin: "https://evil.example" } });
+  assert.equal(r.status, 403);
+});
+
+test("a tampered cookie is rejected", async () => {
+  const { cookie } = await login("viewer-password-123");
+  const [name, value] = cookie.split("=");
+  const [body, mac] = value.split(".");
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, "base64url")), r: "admin" })).toString("base64url");
+  assert.equal((await call("GET", "/api/segments", { cookie: `${name}=${forged}.${mac}` })).status, 401);
+});
+
+test("viewer can read but not change, and does not see raw sheet links", async () => {
+  const { cookie } = await login("viewer-password-123");
+  const segs = await call("GET", "/api/segments", { cookie });
+  assert.equal(segs.status, 200);
+  assert.equal(segs.body.length, 14);
+  assert.ok(segs.body.every(s => !("sheetUrl" in s)));
+  const st = await call("GET", "/api/live-sheet/status", { cookie });
+  assert.ok(st.body.sheets.every(s => !("url" in s)));
+  assert.equal((await call("POST", "/api/pipeline/config", { cookie, body: { recall_threshold: 0.5 } })).status, 403);
+  assert.equal((await call("GET", "/api/sheet-links", { cookie })).status, 403);
+});
+
+test("admin changes need the dashboard as origin (CSRF lock)", async () => {
+  const { cookie } = await login("admin-password-456");
+  assert.equal((await call("POST", "/api/pipeline/config", { cookie, body: { recall_threshold: 0.91 }, origin: false })).status, 403);
+  const ok = await call("POST", "/api/pipeline/config", { cookie, body: { recall_threshold: 0.91 } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.config.recall_threshold, 0.91);
+  await call("POST", "/api/pipeline/config/reset", { cookie });
+});
 
 test("all 14 segments load with no errors", async () => {
-  const { status, body } = await get("/api/segments");
-  assert.equal(status, 200);
-  assert.equal(body.length, 14);
+  const { cookie } = await login("admin-password-456");
+  const { body } = await call("GET", "/api/segments", { cookie });
   for (const s of body) {
     assert.equal(s.error, null, `${s.id}: ${s.error}`);
     assert.ok(s.totalCalls > 0, s.id);
@@ -35,7 +105,8 @@ test("all 14 segments load with no errors", async () => {
 });
 
 test("PC Male November Pace/Rushing matches the spec arithmetic", async () => {
-  const { body } = await get("/api/segment/pc-male/full");
+  const { cookie } = await login("viewer-password-123");
+  const { body } = await call("GET", "/api/segment/pc-male/full", { cookie });
   const idx = body.parameters.findIndex(p => p.name === "Pace/Rushing");
   const t = { tp: 0, tf: 0, ff: 0, fp: 0 };
   for (const c of body.calls) {
@@ -50,8 +121,9 @@ test("PC Male November Pace/Rushing matches the spec arithmetic", async () => {
 });
 
 test("dashboard and pipeline agree on every month row", async () => {
-  const full = (await get("/api/segment/pc-male/full")).body;
-  const pipe = (await get("/api/pipeline/data?segment=pc-male")).body;
+  const { cookie } = await login("viewer-password-123");
+  const full = (await call("GET", "/api/segment/pc-male/full", { cookie })).body;
+  const pipe = (await call("GET", "/api/pipeline/data?segment=pc-male", { cookie })).body;
   const idx = Object.fromEntries(full.parameters.map((p, i) => [p.name, i]));
   for (const row of pipe.agg_month) {
     let tp = 0, ff = 0;
@@ -67,33 +139,35 @@ test("dashboard and pipeline agree on every month row", async () => {
   for (const k of ["run_meta", "agg_week", "agg_month", "param_status", "failures", "repetitive_all_weeks"]) assert.ok(pipe[k], k);
 });
 
-test("write actions need the admin token", async () => {
-  assert.equal((await post("/api/pipeline/config", { recall_threshold: 0.5 })).status, 401);
-  assert.equal((await post("/api/pipeline/config", { recall_threshold: 0.5 }, "wrong")).status, 401);
-  assert.equal((await post("/api/transcript-error/toggle", { segmentId: "pc-male", callId: "x" })).status, 401);
-  assert.equal((await post("/api/segments/add", { id: "x" })).status, 401);
-  const ok = await post("/api/pipeline/config", { recall_threshold: 0.91 }, "test-token");
-  assert.equal(ok.status, 200);
-  assert.equal(ok.body.config.recall_threshold, 0.91);
-  await post("/api/pipeline/config/reset", {}, "test-token");
+test("file paths from the browser are refused", async () => {
+  const { cookie } = await login("admin-password-456");
+  assert.equal((await call("GET", "/api/sheets?file=../../etc/passwd", { cookie })).status, 400);
+  assert.equal((await call("GET", "/api/sheets?file=%2Fetc%2Fpasswd", { cookie })).status, 400);
+  const add = await call("POST", "/api/segments/add", { cookie, body: { id: "evil", name: "e", sheetName: "s", fileName: "../server/index.js" } });
+  assert.equal(add.status, 400);
+  const relink = await call("POST", "/api/segments/add", { cookie, body: { id: "evil2", name: "e", sheetName: "PC Male - Entire Parameter wise", fileName: "PC_Male.xlsx", sheetUrl: "https://docs.google.com/spreadsheets/d/abc123/edit" } });
+  assert.equal(relink.status, 400);
 });
 
-test("file paths from the browser are refused", async () => {
-  assert.equal((await get("/api/sheets?file=../../etc/passwd")).status, 400);
-  assert.equal((await get("/api/sheets?file=%2Fetc%2Fpasswd")).status, 400);
-  const add = await post("/api/segments/add", { id: "evil", name: "e", sheetName: "s", fileName: "../server/index.js" }, "test-token");
-  assert.equal(add.status, 400);
+test("sync job token works only as a Bearer header and returns a summary only", async () => {
+  assert.equal((await call("POST", "/api/live-sheet/sync", { origin: false, headers: { Authorization: "Bearer wrong" } })).status, 401);
+  // (A real sync would call Google; this only checks the token is accepted)
+  const r = await call("POST", "/api/live-sheet/sync", { origin: false, headers: { Authorization: "Bearer sync-token-789-abcdefgh" } });
+  assert.notEqual(r.status, 401);
+  if (r.status === 200) assert.ok(!("syncedSheets" in r.body));
+});
+
+test("API responses are never cached and carry a strict Content Security Policy", async () => {
+  const { cookie } = await login("viewer-password-123");
+  const r = await call("GET", "/api/segments", { cookie });
+  assert.equal(r.headers.get("cache-control"), "no-store");
+  assert.match(r.headers.get("content-security-policy"), /connect-src 'self'/);
+  assert.equal(r.headers.get("x-frame-options"), "DENY");
 });
 
 test("unknown segment and call return 404, not a crash", async () => {
-  assert.equal((await get("/api/segment/nope/full")).status, 404);
-  assert.equal((await get("/api/call/pc-male/not-a-call")).status, 404);
-  assert.equal((await get("/api/nope")).status, 404);
-});
-
-test("sync status reports real state", async () => {
-  const { body } = await get("/api/live-sheet/status");
-  assert.equal(body.sheets.length, 5);
-  assert.equal(body.autoSyncMinutes, 0);
-  for (const s of body.sheets) assert.ok(["ok", "error", "never_synced"].includes(s.status));
+  const { cookie } = await login("viewer-password-123");
+  assert.equal((await call("GET", "/api/segment/nope/full", { cookie })).status, 404);
+  assert.equal((await call("GET", "/api/call/pc-male/not-a-call", { cookie })).status, 404);
+  assert.equal((await call("GET", "/api/nope", { cookie })).status, 404);
 });

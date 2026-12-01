@@ -50,48 +50,90 @@ function jsArg(v) {
   return esc(JSON.stringify(String(v === undefined || v === null ? "" : v)));
 }
 
-// Admin token for actions that change data (stored for this browser tab only)
-function getAdminToken() {
-  try { return sessionStorage.getItem("qa_admin_token") || ""; } catch (e) { return ""; }
-}
-async function apiWrite(url, options = {}) {
-  const send = () => fetch(url, {
-    method: "POST",
-    ...options,
-    headers: { ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}), "x-admin-token": getAdminToken() }
-  });
-  let res = await send();
-  if (res.status === 401) {
-    const token = window.prompt("Admin token required for this action:");
-    if (!token) return res;
-    try { sessionStorage.setItem("qa_admin_token", token.trim()); } catch (e) {}
-    res = await send();
+// ---------------------------------------------------------------------------
+// API access. The login session is an HttpOnly cookie set by the server: this script never
+// sees, stores or sends any password or token itself, and nothing secret goes in a URL.
+// ---------------------------------------------------------------------------
+async function api(url, options = {}) {
+  const opts = { credentials: "same-origin", ...options };
+  if (opts.body && !(opts.body instanceof FormData)) opts.headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+  const res = await fetch(url, opts);
+  if (res.status === 401 && !url.startsWith("/api/auth/")) showLogin("Your session has ended. Please log in again.");
+  if (res.status === 403) {
+    try { const b = await res.clone().json(); showToast(b.error || "Not allowed"); } catch (e) { showToast("Not allowed"); }
   }
   return res;
+}
+function apiWrite(url, options = {}) {
+  return api(url, { method: "POST", ...options });
+}
+
+function showLogin(message) {
+  const overlay = document.getElementById("login-overlay");
+  if (!overlay) return;
+  const msg = document.getElementById("login-message");
+  if (msg) msg.innerText = message || "";
+  overlay.classList.remove("hidden");
+  const input = document.getElementById("login-password");
+  if (input) { input.value = ""; setTimeout(() => input.focus(), 50); }
+}
+
+async function submitLogin(event) {
+  if (event) event.preventDefault();
+  const input = document.getElementById("login-password");
+  const msg = document.getElementById("login-message");
+  const btn = document.getElementById("login-submit");
+  const password = input ? input.value : "";
+  if (input) input.value = ""; // do not keep the password in the page
+  if (!password) return false;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch("/api/auth/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (msg) msg.innerText = body.error || "Login failed";
+      return false;
+    }
+    document.getElementById("login-overlay").classList.add("hidden");
+    applyRole(body.role);
+    if (!state.started) await startApp();
+    else { state.segmentCache = {}; await loadSegments(); await loadSegmentFull(state.currentSegment); }
+  } catch (e) {
+    if (msg) msg.innerText = "Could not reach the server";
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+  return false;
+}
+
+async function logout() {
+  try { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); } catch (e) {}
+  state.segmentCache = {};
+  state.segments = [];
+  window.location.reload();
+}
+
+function applyRole(role) {
+  state.role = role;
+  document.body.dataset.role = role || "";
+  const label = document.getElementById("user-role-label");
+  if (label) label.innerText = role === "admin" ? "Admin" : "Viewer";
 }
 
 let searchDebounceTimer = null;
 
-// Initialize app on DOM ready
+// Initialize app on DOM ready: nothing is loaded until the session is confirmed
 document.addEventListener("DOMContentLoaded", async () => {
   if (window.lucide) window.lucide.createIcons();
+  try { localStorage.removeItem("crm_segments_cache"); } catch (e) {} // old versions cached audit data on disk
+  const me = await fetch("/api/auth/me", { credentials: "same-origin" }).catch(() => null);
+  if (!me || !me.ok) return showLogin("");
+  applyRole((await me.json()).role);
+  await startApp();
+});
 
-  // 1. Instant Synchronous Restoration from LocalStorage (0ms, zero blank screen / zero '--' placeholders)
-  try {
-    const cachedSegments = localStorage.getItem("crm_segments_cache");
-    if (cachedSegments) {
-      state.segments = JSON.parse(cachedSegments);
-      renderSegmentPills();
-      renderSidebarSegments();
-      const activeSeg = state.segments.find(s => s.id === state.currentSegment) || state.segments[0];
-      if (activeSeg) {
-        state.currentSegment = activeSeg.id;
-        renderInitialKPIs(activeSeg);
-      }
-    }
-  } catch (e) {
-    console.debug("Local storage cache bypass:", e);
-  }
+async function startApp() {
+  state.started = true;
 
   // Support URL search params (e.g. ?segment=o3-male&month=2026-11)
   const urlParams = new URLSearchParams(window.location.search);
@@ -144,16 +186,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  // Start background auto-sync polling every 30 seconds
+  // Poll the server for new syncs
   startAutoSyncPolling();
-});
+}
 
 // Background Auto-sync polling: Checks for new Google Sheet syncs every 30 seconds
 function startAutoSyncPolling() {
   setInterval(async () => {
     if (state.isAutoSyncing) return;
     try {
-      const res = await fetch("/api/live-sheet/status");
+      const res = await api("/api/live-sheet/status");
       if (!res.ok) return;
       const status = await res.json();
       
@@ -193,13 +235,11 @@ function startAutoSyncPolling() {
 // Load all segments metadata from API
 async function loadSegments() {
   try {
-    const res = await fetch("/api/segments");
+    const res = await api("/api/segments");
+    if (!res.ok) return;
     const segments = await res.json();
     state.segments = segments;
 
-    try {
-      localStorage.setItem("crm_segments_cache", JSON.stringify(segments));
-    } catch (e) {}
 
     renderSegmentPills();
     renderSidebarSegments();
@@ -324,7 +364,7 @@ async function switchSegment(segmentId) {
 async function loadSegmentFull(segmentId) {
   try {
     if (!state.segmentCache[segmentId]) {
-      const res = await fetch(`/api/segment/${encodeURIComponent(segmentId)}/full`);
+      const res = await api(`/api/segment/${encodeURIComponent(segmentId)}/full`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const fullData = await res.json();
       state.segmentCache[segmentId] = fullData;
@@ -419,7 +459,7 @@ function handleDateChange() {
   state.filters.page = 1;
 
   document.querySelectorAll(".date-preset-btn").forEach(b => {
-    b.classList.remove("bg-white", "text-[#6C5DD3]", "shadow-sm", "font-bold");
+    b.classList.remove("bg-white", "text-[#0F172A]", "shadow-sm", "font-bold");
     b.classList.add("text-slate-600");
   });
 
@@ -1036,7 +1076,7 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <h4 class="font-bold text-xs text-slate-900 truncate" title="${esc(p.name)}">${esc(p.name)}</h4>
-              <span class="px-1.5 py-0.2 rounded text-[9px] font-bold border ${statusBadgeClass}">
+              <span class="px-1.5 py-0.2 rounded text-[10px] font-bold border ${statusBadgeClass}">
                 ${esc(statusLabel)}
               </span>
             </div>
@@ -1306,7 +1346,7 @@ async function toggleParamTranscriptError(callId, paramName, isChecked) {
 
 async function openCallModal(callId) {
   try {
-    const res = await fetch(`/api/call/${encodeURIComponent(state.currentSegment)}/${encodeURIComponent(callId)}`);
+    const res = await api(`/api/call/${encodeURIComponent(state.currentSegment)}/${encodeURIComponent(callId)}`);
     const call = await res.json();
     state.currentModalCall = call;
 
@@ -1345,7 +1385,7 @@ async function openCallModal(callId) {
               type="checkbox" 
               ${p.transcriptError ? 'checked' : ''} 
               onchange="toggleParamTranscriptError(${jsArg(call.callId)}, ${jsArg(p.name)}, this.checked)"
-              class="w-4 h-4 rounded text-[#6C5DD3] focus:ring-[#6C5DD3] cursor-pointer"
+              class="w-4 h-4 rounded text-[#0F172A] focus:ring-[#0F172A] cursor-pointer"
             >
           </td>
         </tr>
@@ -1402,19 +1442,19 @@ function renderAuditorHub(auditors) {
         <!-- 4-Stat Metric Row: Accuracy, Recall, Specificity, Mismatches -->
         <div class="grid grid-cols-4 gap-1.5 py-2.5 border-y border-[#EAECF0] text-center">
           <div class="bg-slate-50/80 rounded-lg py-1.5 px-1 border border-slate-100">
-            <span class="text-[9px] font-bold text-slate-500 block uppercase tracking-wider">Acc</span>
+            <span class="text-[10px] font-bold text-slate-500 block uppercase tracking-wider">Acc</span>
             <span class="text-xs font-bold text-slate-900 mt-0.5">${a.accuracyRate}%</span>
           </div>
           <div class="bg-indigo-50/60 rounded-lg py-1.5 px-1 border border-indigo-100/80">
-            <span class="text-[9px] font-bold text-indigo-700 block uppercase tracking-wider">Recall</span>
+            <span class="text-[10px] font-bold text-indigo-700 block uppercase tracking-wider">Recall</span>
             <span class="text-xs font-bold text-indigo-800 mt-0.5">${a.recallRate !== null ? a.recallRate + '%' : 'N/A'}</span>
           </div>
           <div class="bg-amber-50/60 rounded-lg py-1.5 px-1 border border-amber-100/80">
-            <span class="text-[9px] font-bold text-amber-800 block uppercase tracking-wider">Spec</span>
+            <span class="text-[10px] font-bold text-amber-800 block uppercase tracking-wider">Spec</span>
             <span class="text-xs font-bold text-amber-900 mt-0.5">${a.specificityRate !== null ? a.specificityRate + '%' : 'N/A'}</span>
           </div>
           <div class="bg-slate-50/80 rounded-lg py-1.5 px-1 border border-slate-100">
-            <span class="text-[9px] font-bold text-slate-500 block uppercase tracking-wider">Mismatches</span>
+            <span class="text-[10px] font-bold text-slate-500 block uppercase tracking-wider">Mismatches</span>
             <span class="text-xs font-bold ${a.disagreements > 0 ? 'text-rose-600' : 'text-slate-400'} mt-0.5">${a.disagreements}</span>
           </div>
         </div>
@@ -1468,7 +1508,7 @@ function renderCharts(data) {
           {
             label: "True Pass",
             data: topParams.map(p => p.truePass),
-            backgroundColor: "#6C5DD3",
+            backgroundColor: "#0F172A",
             borderRadius: 6
           },
           {
@@ -1574,7 +1614,7 @@ function renderCharts(data) {
         labels: ["Male Cohort", "Female Cohort"],
         datasets: [{
           data: [maleCalls, femaleCalls],
-          backgroundColor: ["#6C5DD3", "#FF754C"],
+          backgroundColor: ["#0F172A", "#FF754C"],
           borderWidth: 0,
           cutout: "75%"
         }]
@@ -1649,7 +1689,7 @@ async function fetchSheetNames(fileName) {
   if (!fileName) return;
   try {
     const url = `/api/sheets?file=${encodeURIComponent(fileName)}`;
-    const res = await fetch(url);
+    const res = await api(url);
     const sheets = await res.json();
     const select = document.getElementById("new-segment-sheet");
     if (select && Array.isArray(sheets)) {
@@ -1660,8 +1700,21 @@ async function fetchSheetNames(fileName) {
   }
 }
 
+async function loadSheetLinkPresets() {
+  const select = document.getElementById("quick-select-sheet-preset");
+  if (!select || select.options.length > 1) return;
+  try {
+    const res = await api("/api/sheet-links");
+    if (!res.ok) return;
+    const links = await res.json();
+    select.innerHTML = `<option value="">-- Choose an existing sheet or enter custom below --</option>` +
+      links.map(l => `<option value="${esc(l.url)}">${esc(l.name)}</option>`).join("");
+  } catch (e) { /* admin only */ }
+}
+
 function openAddSegmentModal() {
   document.getElementById("add-segment-modal").classList.remove("hidden");
+  loadSheetLinkPresets();
   const statusEl = document.getElementById("google-sheet-status");
   if (statusEl) statusEl.innerHTML = "";
   const saveStatus = document.getElementById("save-segment-status");
@@ -1866,7 +1919,7 @@ function formatAgo(iso) {
 
 async function checkLiveSheetStatus() {
   try {
-    const res = await fetch("/api/live-sheet/status");
+    const res = await api("/api/live-sheet/status");
     const status = await res.json();
     const dot = document.getElementById("live-indicator-dot");
     const text = document.getElementById("live-indicator-text");
@@ -2108,7 +2161,7 @@ function switchPipelineSubTab(subTab) {
 
 async function loadPipelineConfig() {
   try {
-    const res = await fetch("/api/pipeline/config");
+    const res = await api("/api/pipeline/config");
     const body = await res.json();
     const cfg = body.config || body;
     state.pipeline.config = cfg;
@@ -2250,7 +2303,7 @@ async function loadPipelineData(segmentId) {
 
   try {
     if (!state.pipeline.config) await loadPipelineConfig();
-    const res = await fetch(`/api/pipeline/data?segment=${encodeURIComponent(segmentId)}`);
+    const res = await api(`/api/pipeline/data?segment=${encodeURIComponent(segmentId)}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     state.pipeline.data = data;
@@ -2299,7 +2352,7 @@ function renderPipelineView(data) {
           <span class="text-[10px] font-bold uppercase tracking-wider ${c.text}">${c.key}</span>
           <div class="text-xl font-extrabold text-slate-900 mt-1">${counts[c.key]}</div>
         </div>
-        <p class="text-[9px] text-slate-500 mt-1 font-medium">${c.desc}</p>
+        <p class="text-[10px] text-slate-500 mt-1 font-medium">${c.desc}</p>
       </div>
     `).join("");
   }

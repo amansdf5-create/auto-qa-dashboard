@@ -2,13 +2,15 @@
 # Render's free plan puts the server to sleep when idle, which stops its own timer.
 # This job wakes the server and triggers a sync of all 5 Google Sheets.
 # Setup: repo Settings -> Secrets and variables -> Actions:
-#   DASHBOARD_URL  = https://auto-qa-dashboard.onrender.com
-#   ADMIN_TOKEN    = same value as the ADMIN_TOKEN environment variable on Render
+#   DASHBOARD_URL = https://auto-qa-dashboard.onrender.com
+#   SYNC_TOKEN    = same value as the SYNC_TOKEN environment variable on Render
+# The token is sent only from GitHub to the server; it is never used in a browser.
 name: Sync Google Sheets
 on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch: {}
+permissions: {}
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -17,12 +19,18 @@ jobs:
       - name: Wake the server
         run: |
           for i in 1 2 3 4 5 6; do
-            if curl -fsS --max-time 60 "${{ secrets.DASHBOARD_URL }}/api/health"; then exit 0; fi
+            if curl -fsS -o /dev/null --max-time 60 "$DASHBOARD_URL/api/health"; then exit 0; fi
             sleep 20
           done
           echo "Server did not wake up" && exit 1
+        env:
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
       - name: Trigger sync
         run: |
-          curl -fsS --max-time 400 -X POST \
-            -H "x-admin-token: ${{ secrets.ADMIN_TOKEN }}" \
-            "${{ secrets.DASHBOARD_URL }}/api/live-sheet/sync" | head -c 2000
+          code=$(curl -sS -o result.json -w "%{http_code}" --max-time 400 -X POST \
+            -H "Authorization: Bearer $SYNC_TOKEN" "$DASHBOARD_URL/api/live-sheet/sync")
+          echo "HTTP $code"; cat result.json; echo
+          test "$code" = "200"
+        env:
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}

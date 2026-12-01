@@ -7,6 +7,7 @@ const zlib = require("zlib");
 const { parseRows } = require("./sheetParser");
 const { SEGMENTS, LIVE_SHEETS, sheetUrlFor } = require("./segments");
 const store = require("./store");
+const googleAuth = require("./googleAuth");
 
 const CACHE_VERSION = 5; // bump whenever the parsed shape or the parsing rules change
 const DOWNLOADS_DIR = path.join(__dirname, "..", "downloads");
@@ -66,10 +67,12 @@ function isXlsxBuffer(buf) {
 
 async function downloadSheetExport(sheetId) {
   const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/export?format=xlsx`;
-  const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(SYNC_TIMEOUT_MS) });
+  const headers = await googleAuth.authHeaders();
+  const res = await fetch(url, { headers, redirect: "follow", signal: AbortSignal.timeout(SYNC_TIMEOUT_MS) });
   if (!res.ok) {
-    const hint = res.status === 401 || res.status === 403
-      ? "sheet is not shared as 'Anyone with the link can view'"
+    const sa = googleAuth.serviceAccountEmail();
+    const hint = res.status === 401 || res.status === 403 || res.status === 404
+      ? (sa ? "sheet is not shared with the service account" : "sheet is not shared as 'Anyone with the link can view'")
       : `HTTP ${res.status}`;
     throw Object.assign(new Error(hint), { code: res.status });
   }
@@ -334,7 +337,8 @@ class CRMDataService {
     const list = LIVE_SHEETS.map(s => ({ ...s }));
     for (const cust of this.customSegments) {
       const m = (cust.sheetUrl || "").match(/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
-      if (m && !list.some(s => s.sheetId === m[1])) {
+      // A custom sheet always syncs into its own file, never over a built-in workbook
+      if (m && cust.fileName === `sheet_${m[1]}.xlsx` && !list.some(s => s.sheetId === m[1])) {
         list.push({ id: cust.id, name: cust.name, sheetId: m[1], fileName: cust.fileName });
       }
     }
@@ -388,6 +392,7 @@ class CRMDataService {
       lastAttemptAt: this.syncState.lastAttemptAt,
       lastSuccessAt: this.syncState.lastSuccessAt,
       autoSyncMinutes: Number(process.env.AUTO_SYNC_MINUTES || 30),
+      privateGoogleAccess: Boolean(googleAuth.serviceAccountEmail()),
       sheets: this.liveSheetList().map(s => {
         const st = this.syncState.sheets[s.id] || {};
         return {
@@ -402,6 +407,29 @@ class CRMDataService {
       }),
       segmentErrors: segErrors
     };
+  }
+
+  // Deletes uploads and loaded-from-link copies older than a day that no segment uses
+  cleanupTempFiles(maxAgeMs = 24 * 3600 * 1000) {
+    const inUse = new Set(this.customSegments.map(c => c.fileName));
+    const now = Date.now();
+    let removed = 0;
+    const sweep = (dir, pattern) => {
+      let names = [];
+      try { names = fs.readdirSync(dir); } catch (e) { return; }
+      for (const n of names) {
+        if (!pattern.test(n) || inUse.has(n)) continue;
+        const full = path.join(dir, n);
+        try {
+          if (now - fs.statSync(full).mtimeMs > maxAgeMs) { fs.unlinkSync(full); removed++; }
+        } catch (e) { /* already gone */ }
+      }
+    };
+    sweep(store.UPLOADS_DIR, /^upload_\d+_[0-9a-f]+\.(xlsx|xls|csv)$/i);
+    sweep(DOWNLOADS_DIR, /^sheet_[A-Za-z0-9_-]+\.xlsx$/);
+    sweep(DOWNLOADS_DIR, /\.tmp-\d+$/);
+    if (removed) console.log(`[Cleanup] Removed ${removed} old temporary file(s).`);
+    return removed;
   }
 
   // ----- read APIs ---------------------------------------------------------
@@ -560,7 +588,12 @@ class CRMDataService {
     if (!resolveDataFile(fileName)) throw new Error("Unknown file. Upload the workbook or load it from a Google Sheet link first.");
     const cleanId = String(id).toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 60);
     if (SEGMENTS.some(s => s.id === cleanId)) throw new Error(`"${cleanId}" is a built-in segment`);
-    if (sheetUrl && !/^https:\/\/docs\.google\.com\/spreadsheets\/d\/[a-zA-Z0-9_-]+/.test(sheetUrl)) throw new Error("sheetUrl must be a Google Sheets link");
+    if (sheetUrl) {
+      const m = String(sheetUrl).match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+      if (!m) throw new Error("sheetUrl must be a Google Sheets link");
+      if (path.basename(fileName) !== `sheet_${m[1]}.xlsx`) throw new Error("Load the Google Sheet link first so the segment uses its own copy of that sheet");
+    }
+    if (LIVE_SHEETS.some(s => s.fileName === path.basename(fileName)) && sheetUrl) throw new Error("Built-in workbooks cannot be re-linked to another sheet");
     const meta = { id: cleanId, name: String(name).slice(0, 80), sheetName: String(sheetName), fileName: path.basename(fileName), sheetUrl, category: String(category).slice(0, 40), gender: String(gender).slice(0, 20) };
 
     const idx = this.customSegments.findIndex(s => s.id === cleanId);

@@ -5,35 +5,43 @@ const crypto = require("crypto");
 const dataService = require("./dataService");
 const PipelineService = require("./pipelineService");
 const store = require("./store");
+const auth = require("./auth");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
+const IS_PROD = process.env.NODE_ENV === "production";
 const AUTO_SYNC_MINUTES = Math.max(0, Number(process.env.AUTO_SYNC_MINUTES || 30));
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "100kb" }));
+// Content Security Policy: scripts only from this site and the 3 pinned libraries, data only
+// from this site (connect-src 'self'), so an injected script could not send data elsewhere.
+// 'unsafe-inline' is needed for the page's inline onclick handlers; 'unsafe-eval' for the Tailwind CDN.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com https://cdn.jsdelivr.net",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'none'"
+].join("; ");
+
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("Referrer-Policy", "same-origin");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Content-Security-Policy", CSP);
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (IS_PROD) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  // Audit data must never be stored by the browser or any proxy cache
+  if (req.path.startsWith("/api/")) res.setHeader("Cache-Control", "no-store");
   next();
 });
-
-// ---------------------------------------------------------------------------
-// Admin token: every request that changes data needs header x-admin-token.
-// If ADMIN_TOKEN is not set, all write actions are disabled (read-only dashboard).
-// ---------------------------------------------------------------------------
-function safeEqual(a, b) {
-  const x = Buffer.from(String(a));
-  const y = Buffer.from(String(b));
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
-}
-function requireAdmin(req, res, next) {
-  if (!ADMIN_TOKEN) return res.status(403).json({ error: "Write actions are disabled on this server (ADMIN_TOKEN is not set)." });
-  if (!safeEqual(req.get("x-admin-token") || "", ADMIN_TOKEN)) return res.status(401).json({ error: "Admin token required" });
-  next();
-}
 
 // Wraps handlers so thrown errors become JSON responses instead of crashes
 const wrap = fn => async (req, res) => {
@@ -67,18 +75,37 @@ const upload = multer({
 // ---------------------------------------------------------------------------
 // Read endpoints
 // ---------------------------------------------------------------------------
-app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", time: new Date().toISOString(), segments: dataService.segments.size, persistentStorage: store.PERSISTENT, writesEnabled: Boolean(ADMIN_TOKEN) });
+// Public: only a liveness check, with no details
+app.get("/api/health", (req, res) => res.json({ status: "ok" }));
+
+// Login (same-origin only, rate limited inside auth.login)
+app.post("/api/auth/login", (req, res) => {
+  if (!auth._internals.sameOrigin(req)) return res.status(403).json({ error: "Request must come from the dashboard page" });
+  auth.login(req, res);
 });
-app.get("/api/live-sheet/status", wrap(() => dataService.getSyncStatus()));
-app.get("/api/segments", wrap(() => dataService.getSegmentsList()));
-app.get("/api/segment/:segmentId/full", wrap(req => dataService.getSegmentFullData(req.params.segmentId)));
-app.get("/api/call/:segmentId/:callId", wrap(req => dataService.getCallDetails(req.params.segmentId, req.params.callId)));
-app.get("/api/sheets", wrap(req => dataService.getAvailableSheets(String(req.query.file || ""))));
+app.post("/api/auth/logout", auth.logout);
+app.get("/api/auth/me", auth.me);
+
+// Everything below needs a logged-in session
+// Raw Google Sheet links are shown to admins only
+const isAdmin = req => req.session && req.session.r === "admin";
+app.get("/api/live-sheet/status", auth.requireViewer, wrap(req => {
+  const st = dataService.getSyncStatus();
+  if (!isAdmin(req)) st.sheets = st.sheets.map(({ url, ...rest }) => rest);
+  return st;
+}));
+app.get("/api/segments", auth.requireViewer, wrap(req => {
+  const list = dataService.getSegmentsList();
+  return isAdmin(req) ? list : list.map(({ sheetUrl, ...rest }) => rest);
+}));
+app.get("/api/segment/:segmentId/full", auth.requireViewer, wrap(req => dataService.getSegmentFullData(req.params.segmentId)));
+app.get("/api/call/:segmentId/:callId", auth.requireViewer, wrap(req => dataService.getCallDetails(req.params.segmentId, req.params.callId)));
+app.get("/api/sheets", auth.requireAdmin, wrap(req => dataService.getAvailableSheets(String(req.query.file || ""))));
+app.get("/api/sheet-links", auth.requireAdmin, wrap(() => dataService.getSyncStatus().sheets.map(s => ({ name: s.name, url: s.url }))));
 
 const pipelineService = new PipelineService(dataService);
-app.get("/api/pipeline/config", wrap(() => ({ config: pipelineService.config })));
-app.get("/api/pipeline/data", wrap(req => {
+app.get("/api/pipeline/config", auth.requireViewer, wrap(() => ({ config: pipelineService.config })));
+app.get("/api/pipeline/data", auth.requireViewer, wrap(req => {
   const months = req.query.months ? { months_window: Math.min(12, Math.max(1, parseInt(req.query.months, 10) || 3)) } : {};
   return pipelineService.runPipeline(String(req.query.segment || "pc-male"), { config: months });
 }));
@@ -86,16 +113,20 @@ app.get("/api/pipeline/data", wrap(req => {
 // ---------------------------------------------------------------------------
 // Write endpoints (admin token)
 // ---------------------------------------------------------------------------
-app.post("/api/auth/check", requireAdmin, (req, res) => res.json({ ok: true }));
-app.post("/api/live-sheet/sync", requireAdmin, wrap(() => dataService.syncAllLiveSheets()));
-app.post("/api/transcript-error/toggle", requireAdmin, wrap(req => {
+app.post("/api/live-sheet/sync", auth.requireSyncAccess, wrap(async req => {
+  const r = await dataService.syncAllLiveSheets();
+  // The scheduled job only needs a summary; GitHub Actions logs should not carry sheet details
+  if (!req.session) return { success: r.success, partial: r.partial, reason: r.reason, sheetsOk: (r.syncedSheets || []).filter(s => s.status === "ok").length, sheetsTotal: (r.syncedSheets || []).length };
+  return r;
+}));
+app.post("/api/transcript-error/toggle", auth.requireAdmin, wrap(req => {
   const { segmentId, callId, paramName = null, isError = null } = req.body || {};
   if (!segmentId || !callId) throw new Error("segmentId and callId are required");
   return dataService.toggleTranscriptError(String(segmentId), String(callId), paramName ? String(paramName) : null, isError);
 }));
-app.post("/api/sheets-from-url", requireAdmin, wrap(req => dataService.getSheetsFromUrl((req.body || {}).url)));
-app.post("/api/segments/add", requireAdmin, wrap(req => dataService.addCustomSegment(req.body || {})));
-app.post("/api/upload-excel", requireAdmin, (req, res) => {
+app.post("/api/sheets-from-url", auth.requireAdmin, wrap(req => dataService.getSheetsFromUrl((req.body || {}).url)));
+app.post("/api/segments/add", auth.requireAdmin, wrap(req => dataService.addCustomSegment(req.body || {})));
+app.post("/api/upload-excel", auth.requireAdmin, (req, res) => {
   upload.single("file")(req, res, err => {
     if (err) return res.status(err.status || (err.code === "LIMIT_FILE_SIZE" ? 413 : 400)).json({ error: err.message });
     if (!req.file) return res.status(400).json({ error: "No file uploaded" });
@@ -106,8 +137,8 @@ app.post("/api/upload-excel", requireAdmin, (req, res) => {
     }
   });
 });
-app.post("/api/pipeline/config", requireAdmin, wrap(req => pipelineService.saveConfig(req.body)));
-app.post("/api/pipeline/config/reset", requireAdmin, wrap(() => pipelineService.resetConfig()));
+app.post("/api/pipeline/config", auth.requireAdmin, wrap(req => pipelineService.saveConfig(req.body)));
+app.post("/api/pipeline/config/reset", auth.requireAdmin, wrap(() => pipelineService.resetConfig()));
 
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 
@@ -138,12 +169,19 @@ function startAutoSync() {
   setInterval(run, AUTO_SYNC_MINUTES * 60 * 1000).unref();
 }
 
+function startCleanup() {
+  const run = () => { try { dataService.cleanupTempFiles(); } catch (e) { console.error("[Cleanup]", e.message); } };
+  setTimeout(run, 60 * 1000).unref();
+  setInterval(run, 6 * 3600 * 1000).unref();
+}
+
 process.on("unhandledRejection", e => console.error("[Process] Unhandled rejection:", e && e.message ? e.message : e));
 
 if (require.main === module) {
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Auto QA dashboard on http://0.0.0.0:${PORT} (writes ${ADMIN_TOKEN ? "enabled" : "disabled"}, storage ${store.PERSISTENT ? "persistent" : "temporary"})`);
+    console.log(`Auto QA dashboard on http://0.0.0.0:${PORT} (storage ${store.PERSISTENT ? "persistent" : "temporary"})`);
     startAutoSync();
+    startCleanup();
   });
 }
 

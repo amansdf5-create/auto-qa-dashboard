@@ -11,7 +11,9 @@ Compares Auto QA verdicts with manual audit verdicts for 14 segments across 5 Go
 | Segment list, tab names, Google Sheet IDs | `server/segments.js` |
 | Loading, cache, live sync, dashboard APIs | `server/dataService.js` |
 | Pipeline tables (run_meta, agg_week, agg_month, param_status, failures, repetitive_all_weeks) | `server/pipelineService.js` |
-| HTTP routes, admin token, uploads, background sync | `server/index.js` |
+| HTTP routes, security headers, uploads, background sync | `server/index.js` |
+| Login, sessions, roles, rate limiting | `server/auth.js` |
+| Optional private Google access (service account) | `server/googleAuth.js` |
 | Saved user changes (overrides, custom segments, thresholds, sync status) | `server/store.js` |
 
 The dashboard and the pipeline both read the same parsed data, so they always show the same numbers.
@@ -29,21 +31,29 @@ The dashboard and the pipeline both read the same parsed data, so they always sh
 
 Add the new name at the front of `sheetNames` for that segment in `server/segments.js`. If no listed tab exists, the dashboard keeps the last good data and shows the error in the sync panel.
 
+## Security model
+
+See `docs/adr-001-authentication.md`. In short: password login (viewer and admin), an HttpOnly SameSite=Strict session cookie that page scripts cannot read, every data endpoint behind login, admin and same-origin checks on changes, login rate limiting, no secrets in URLs, response bodies or browser storage, raw sheet links shown to admins only.
+
 ## Setup on Render
 
-Environment variables:
+Environment variables (set in the Render dashboard, never in the code):
 
 | Variable | Purpose |
 |---|---|
-| `ADMIN_TOKEN` | Required for any change (sync now, transcript-error flags, thresholds, add segment, upload). Without it the dashboard is read-only. |
-| `AUTO_SYNC_MINUTES` | Background sync interval. Default 30. |
-| `DATA_DIR` | Optional path of a persistent disk. Without it, transcript-error flags and threshold changes are lost when Render restarts. |
+| `DASHBOARD_PASSWORD` | Viewer login (12+ characters) |
+| `ADMIN_PASSWORD` | Admin login: sync now, transcript-error flags, thresholds, segments, uploads |
+| `SESSION_SECRET` | 32+ random characters that sign the login cookie. Without it, everyone is logged out on restart |
+| `SYNC_TOKEN` | Used only by the scheduled GitHub job |
+| `AUTO_SYNC_MINUTES` | Background sync interval. Default 30 |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Optional. Service account key (JSON or base64). Lets the sheets be private |
+| `DATA_DIR` | Optional persistent disk path, so flags and threshold changes survive restarts |
 
-Every Google Sheet must be shared as "Anyone with the link can view", because the server downloads the export without signing in.
+Without a service account, every Google Sheet must be shared as "Anyone with the link can view". With one, share each sheet with the service account email (Viewer) and turn link sharing off.
 
 ### Sync every 30 minutes on the free plan
 
-Render's free plan sleeps when idle, which stops the server's own timer. `.github/workflows/sync.yml` wakes the server and runs a sync every 30 minutes. Add two repository secrets (Settings, Secrets and variables, Actions): `DASHBOARD_URL` (for example `https://auto-qa-dashboard.onrender.com`) and `ADMIN_TOKEN`.
+Render's free plan sleeps when idle, which stops the server's own timer. `.github/workflows/sync.yml` wakes the server and runs a sync every 30 minutes. Add two repository secrets (Settings, Secrets and variables, Actions): `DASHBOARD_URL` (for example `https://auto-qa-dashboard.onrender.com`) and `SYNC_TOKEN`.
 
 ## Tests
 
@@ -52,7 +62,7 @@ npm install
 npm test
 ```
 
-`tests/api.test.js` starts the real server on a random port and checks all 14 segments, the PC Male November Pace/Rushing numbers, dashboard and pipeline agreement, the admin token and file path protection.
+`tests/api.test.js` starts the real server on a random port and checks login and session cookie flags, rate limiting, CSRF and role checks, all 14 segments, the PC Male November Pace/Rushing numbers, dashboard and pipeline agreement, and file path protection.
 
 ## Cache
 

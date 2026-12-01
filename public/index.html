@@ -59,7 +59,7 @@
                 <i data-lucide="layers" class="w-4 h-4 text-slate-400"></i>
                 <span>Accuracy Pipeline</span>
               </div>
-              <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">Weekly/Monthly</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">Weekly/Monthly</span>
             </button>
           </nav>
         </div>
@@ -94,8 +94,9 @@
         </div>
         <div class="flex-1 min-w-0">
           <p class="text-xs font-bold text-slate-900 truncate leading-none">Traya Auto QA</p>
-          <p class="text-[10px] text-slate-500 font-medium truncate mt-0.5">Accuracy dashboard</p>
+          <p id="user-role-label" class="text-[10px] text-slate-500 font-medium truncate mt-0.5">Accuracy dashboard</p>
         </div>
+        <button onclick="logout()" class="text-[11px] font-semibold text-slate-500 hover:text-slate-900 px-2 py-1 rounded-md hover:bg-slate-100" title="Log out">Log out</button>
       </div>
     </aside>
 
@@ -236,7 +237,7 @@
             <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
               <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                 <span>Total Calls</span>
-                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600">AUDITED</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">AUDITED</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-slate-900 tracking-tight" id="kpi-total-calls">--</h3>
@@ -248,7 +249,7 @@
             <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
               <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                 <span>Agreement</span>
-                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">ACCURACY</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">ACCURACY</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-slate-900 tracking-tight" id="kpi-accuracy">--%</h3>
@@ -260,7 +261,7 @@
             <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
               <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                 <span>Recall</span>
-                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">TP RATE</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">TP RATE</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-slate-900 tracking-tight text-[#0F172A]" id="kpi-recall">--%</h3>
@@ -272,7 +273,7 @@
             <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
               <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                 <span>Specificity</span>
-                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200">TF RATE</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">TF RATE</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-slate-900 tracking-tight text-[#0F172A]" id="kpi-spec">--%</h3>
@@ -284,7 +285,7 @@
             <div class="bg-white p-4 rounded-2xl border border-[#EAECF0] shadow-xs flex flex-col justify-between">
               <div class="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                 <span>Disagreements</span>
-                <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200">MISMATCH</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">MISMATCH</span>
               </div>
               <div>
                 <h3 class="text-2xl font-bold text-rose-600 tracking-tight" id="kpi-disagreements">--</h3>
@@ -834,11 +835,6 @@
             <label class="block text-[10px] font-semibold text-slate-500 mb-1">Quick-Select from Connected Sheets:</label>
             <select id="quick-select-sheet-preset" onchange="handlePresetSheetChange(this.value)" class="w-full px-2.5 py-1 bg-white border border-[#EAECF0] rounded-lg text-xs text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
               <option value="">-- Choose an existing sheet or enter custom below --</option>
-              <option value="https://docs.google.com/spreadsheets/d/1Djk5-jEOI95zB6sZdgMZZB4-69YYEktcHqeRzWfuJ0A">Presales (AUTO QA - PRESALES)</option>
-              <option value="https://docs.google.com/spreadsheets/d/1SV_YMG6wYsp8IvZ66rTjJMtcsbjEYHg4r2L83LAq7aQ">O1 to O4 Sheet</option>
-              <option value="https://docs.google.com/spreadsheets/d/17pUelHxCzOBArAhB9WcOkqJPLXy-Z8ouzHYdcDxMyp4">O5 Sheet</option>
-              <option value="https://docs.google.com/spreadsheets/d/1tk_9ZS76bcVLxjEhOPbDxdP1pydDL-GhAYG2WG2Y9Ws">PC Male Sheet</option>
-              <option value="https://docs.google.com/spreadsheets/d/13tlfM9yh4ICnHNEcz3ZBwsxU7rOrVloQdpsq_GlaFIU">PC Female Sheet</option>
             </select>
           </div>
           <div class="flex gap-2">
@@ -1123,5 +1119,23 @@
   </div>
 
   <script src="/app.js"></script>
+
+  <!-- Login: the password is posted once over HTTPS; the server answers with an HttpOnly cookie -->
+  <div id="login-overlay" class="hidden fixed inset-0 z-[100] bg-slate-100 flex items-center justify-center p-4">
+    <form onsubmit="return submitLogin(event)" class="w-full max-w-sm bg-white rounded-2xl border border-[#EAECF0] shadow-sm p-6" autocomplete="on">
+      <div class="flex items-center gap-2.5 mb-5">
+        <div class="w-9 h-9 rounded-lg bg-[#0F172A] text-white flex items-center justify-center font-bold text-xs">QA</div>
+        <div>
+          <p class="text-sm font-bold text-slate-900 leading-none">Traya Auto QA</p>
+          <p class="text-[11px] text-slate-500 mt-1">Accuracy dashboard</p>
+        </div>
+      </div>
+      <input type="text" name="username" value="dashboard" autocomplete="username" class="hidden" aria-hidden="true" tabindex="-1">
+      <label for="login-password" class="block text-[11px] font-bold text-slate-700 mb-1">Password</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required class="w-full px-3 py-2 bg-white border border-[#EAECF0] rounded-lg text-sm focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
+      <p id="login-message" class="text-[11px] text-rose-600 mt-2 min-h-[16px]" role="alert"></p>
+      <button id="login-submit" type="submit" class="mt-2 w-full py-2 rounded-lg bg-[#0F172A] text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-60">Log in</button>
+    </form>
+  </div>
 </body>
 </html>
