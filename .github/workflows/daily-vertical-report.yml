@@ -1,0 +1,34 @@
+# Automated Daily Vertical Accuracy Report at 8:00 PM IST (14:30 UTC).
+# Render's free plan sleeps when idle, so this workflow wakes the server and triggers
+# /api/vertical-report/scheduled (which syncs stale sheets sequentially and sends 1
+# consolidated email with Top 5 Low Recall & Low Specificity tables side by side for
+# every segment). Idempotent: guaranteed to send at most once per IST day.
+name: Daily Vertical Accuracy Report (8 PM IST)
+on:
+  schedule:
+    - cron: "30 14 * * *"
+  workflow_dispatch: {}
+permissions: {}
+jobs:
+  send-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Wake the server
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS -o /dev/null --max-time 60 "$DASHBOARD_URL/api/health"; then exit 0; fi
+            sleep 20
+          done
+          echo "Server did not wake up" && exit 1
+        env:
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+      - name: Trigger 8 PM IST Vertical Accuracy Report
+        run: |
+          code=$(curl -sS -o result.json -w "%{http_code}" --max-time 300 -X POST \
+            -H "Authorization: Bearer $SYNC_TOKEN" "$DASHBOARD_URL/api/vertical-report/scheduled")
+          echo "HTTP $code"; cat result.json; echo
+          test "$code" = "200"
+        env:
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
