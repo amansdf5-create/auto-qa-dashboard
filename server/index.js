@@ -183,6 +183,9 @@ const { createDumpRouter, createReviewRouter } = require("./dump/routes");
 app.use("/api/dump", createDumpRouter({ requireViewer: auth.requireViewer, requireAdmin: auth.requireAdmin }));
 // Daily fail review emails (admin): QA list, send, log
 app.use("/api/review", createReviewRouter({ requireAdmin: auth.requireAdmin }));
+// Daily Vertical Accuracy report (manual + 8 PM IST scheduled)
+const verticalReport = require("./verticalReport");
+app.use("/api/vertical-report", verticalReport.createVerticalReportRouter({ dataService, requireAdmin: auth.requireAdmin, requireSyncAccess: auth.requireSyncAccess }));
 
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 
@@ -228,6 +231,24 @@ function startAutoSync() {
   };
   setTimeout(catchUp, 15 * 1000).unref();
   setInterval(rotate, tickMs).unref();
+
+  // Backup 8:00 PM IST vertical accuracy report check (in case instance is awake at trigger time)
+  const checkVerticalSchedule = async () => {
+    try {
+      const cfg = verticalReport.getConfig();
+      if (!cfg.schedule || !cfg.schedule.enabled) return;
+      const now = verticalReport.istNowParts();
+      const nowMins = now.hour * 60 + now.minute;
+      const targetMins = cfg.schedule.hourIst * 60 + cfg.schedule.minuteIst;
+      if (nowMins < targetMins || nowMins > targetMins + 30) return;
+      if (verticalReport.alreadySentAutomated(now.date)) return;
+      const r = await verticalReport.runScheduledReport({ dataService, syncBeforeSend: true });
+      if (!r.skipped) console.log(`[VerticalReport] Automated 8 PM IST email sent (${r.totalCalls} audits).`);
+    } catch (e) {
+      console.error("[VerticalReport] Scheduled run error:", e.message);
+    }
+  };
+  setInterval(checkVerticalSchedule, 60 * 1000).unref();
 }
 
 function startCleanup() {

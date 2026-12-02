@@ -23,6 +23,8 @@ const REMOTE_FILES = new Set([
   "gmail_oauth_token.json",
   "review_email_template.json",
   "review_send_log.json",
+  "vertical_report_config.json",
+  "vertical_report_log.json",
   "overrides.json",
   "custom_segments.json",
   "pipeline_config.json",

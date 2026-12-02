@@ -453,3 +453,54 @@ test("email template customization and per-email draft override before sending",
     await call("POST", "/api/review/template", { cookie, body: { reset: true } });
   }
 });
+
+test("vertical accuracy report supports To/CC/BCC config, preview, manual send, and scheduled auth", async () => {
+  const viewer = await login("viewer-password-123");
+  assert.equal((await call("GET", "/api/vertical-report/config", { cookie: viewer.cookie })).status, 403);
+  assert.equal((await call("POST", "/api/vertical-report/send", { cookie: viewer.cookie, body: {} })).status, 403);
+
+  const { cookie } = await login("admin-password-456");
+  const cfgRes = await call("GET", "/api/vertical-report/config", { cookie });
+  assert.equal(cfgRes.status, 200);
+  assert.ok(cfgRes.body.dates.length > 0);
+  const sampleDate = cfgRes.body.dates[0].date;
+
+  const saved = await call("POST", "/api/vertical-report/config", {
+    cookie,
+    body: {
+      recipients: [
+        { name: "Direct", email: "direct@example.com", type: "to" },
+        { name: "Copy", email: "copy@example.com", type: "cc" },
+        { name: "Blind", email: "blind@example.com", type: "bcc" }
+      ],
+      schedule: { enabled: true, hourIst: 20, minuteIst: 0 },
+      minSideAudits: 1
+    }
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.config.recipients.length, 3);
+
+  const pv = await call("POST", "/api/vertical-report/preview", { cookie, body: { date: sampleDate, minSideAudits: 1 } });
+  assert.equal(pv.status, 200);
+  assert.ok(pv.body.report.totalCalls > 0);
+  assert.match(pv.body.html, /Top 5 Low Recall/);
+  assert.match(pv.body.html, /Top 5 Low Specificity/);
+
+  const smtp = await startFakeSmtp({ password: "app-pass" });
+  Object.assign(process.env, { MAIL_FROM: "sender@traya.health", MAIL_TRANSPORT: "smtp", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_USER: "sender@traya.health", SMTP_PASS: "app-pass" });
+  try {
+    const sent = await call("POST", "/api/vertical-report/send", { cookie, body: { date: sampleDate } });
+    assert.equal(sent.status, 200);
+    assert.equal(sent.body.ok, true);
+    assert.deepEqual(smtp.messages[0].to.sort(), ["blind@example.com", "copy@example.com", "direct@example.com"]);
+
+    // SYNC_TOKEN bearer auth works for scheduled endpoint
+    assert.equal((await call("POST", "/api/vertical-report/scheduled", { origin: false })).status, 401);
+    const sched = await call("POST", "/api/vertical-report/scheduled?sync=0", { origin: false, headers: { Authorization: "Bearer sync-token-789-abcdefgh" } });
+    assert.equal(sched.status, 200);
+    assert.equal(sched.body.ok, true);
+  } finally {
+    smtp.close();
+    for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
+  }
+});

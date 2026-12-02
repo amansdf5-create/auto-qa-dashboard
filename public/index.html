@@ -485,6 +485,11 @@
                   <i data-lucide="download" class="w-3.5 h-3.5"></i>
                   <span>Export CSV</span>
                 </button>
+
+                <button id="btn-vertical-send-report" onclick="VerticalReport.open()" class="hidden bg-[#0F172A] hover:bg-slate-800 text-white px-3.5 py-1.5 rounded-lg text-[11px] font-bold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap" title="Send consolidated daily Recall & Specificity report (or configure 8:00 PM IST schedule)">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                  <span>Send report</span>
+                </button>
               </div>
             </div>
 
@@ -1327,6 +1332,88 @@
   <script src="/app.js"></script>
   <script src="/dump-analyzer.js"></script>
   <script src="/review-mailer.js"></script>
+  <script src="/vertical-report.js"></script>
+
+  <!-- Vertical Accuracy Daily Report Modal (admins) -->
+  <div id="vertical-report-modal" class="hidden fixed inset-0 z-[92] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="w-full max-w-5xl max-h-[92vh] flex flex-col bg-white rounded-2xl border border-[#EAECF0] shadow-xl overflow-hidden">
+      <div class="flex items-start justify-between gap-4 px-5 py-4 border-b border-[#EAECF0] bg-slate-50/70">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Vertical Accuracy Daily Report (All Segments)</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Sends one consolidated email with side-by-side <strong>Top 5 Low Recall</strong> and <strong>Top 5 Low Specificity</strong> tables for every segment. Supports manual send and automated 8:00 PM IST daily delivery.</p>
+        </div>
+        <button onclick="VerticalReport.close()" class="text-slate-400 hover:text-slate-700 text-xl leading-none px-1" aria-label="Close">×</button>
+      </div>
+      <div class="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
+        <div id="vr-mail-status" class="p-3 rounded-xl bg-slate-50 border border-[#EAECF0]"></div>
+
+        <!-- Recipients & Schedule Settings -->
+        <div class="border border-[#EAECF0] rounded-xl p-4 space-y-3 bg-white">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="text-xs font-bold text-slate-900">Recipients (Direct To / CC / BCC)</h4>
+              <p class="text-[11px] text-slate-500">Add, switch between Direct (To), CC, or BCC, or delete people anytime. Saved recipients are used by both manual and 8:00 PM IST automated reports.</p>
+            </div>
+            <button type="button" onclick="VerticalReport.addRecipient()" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-bold">+ Add person</button>
+          </div>
+          <div id="vr-recipients-list" class="space-y-2"></div>
+
+          <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-4 text-[11px] text-slate-700">
+              <label class="flex items-center gap-2 font-semibold">
+                <input id="vr-sched-enabled" type="checkbox" class="rounded border-slate-300" checked>
+                <span>Automated daily send (IST):</span>
+              </label>
+              <input id="vr-sched-time" type="time" value="20:00" class="px-2 py-1 border border-[#EAECF0] rounded-lg text-xs font-mono bg-white">
+              <label class="flex items-center gap-1.5">
+                <span class="font-semibold">Min side audits:</span>
+                <input id="vr-min-side" type="number" min="1" max="1000" value="1" class="w-16 px-2 py-1 border border-[#EAECF0] rounded-lg text-xs">
+              </label>
+              <label class="flex items-center gap-1.5 font-medium">
+                <input id="vr-excl-errors" type="checkbox" class="rounded border-slate-300" checked>
+                <span>Exclude transcript errors</span>
+              </label>
+              <label class="flex items-center gap-1.5 font-medium">
+                <input id="vr-incl-zero" type="checkbox" class="rounded border-slate-300">
+                <span>Include 0-audit segments</span>
+              </label>
+            </div>
+            <button type="button" onclick="VerticalReport.saveSettings()" class="px-3.5 py-1.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold shrink-0">Save recipients &amp; schedule</button>
+          </div>
+        </div>
+
+        <!-- Date selector & Preview -->
+        <div class="border border-[#EAECF0] rounded-xl p-4 space-y-3 bg-slate-50/40">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div class="flex flex-wrap items-end gap-3">
+              <div>
+                <label for="vr-date" class="block text-[10px] font-bold text-slate-500 mb-1">Daily Audits Date (IST)</label>
+                <select id="vr-date" onchange="VerticalReport.refreshPreview()" class="px-2.5 py-1.5 border border-[#EAECF0] rounded-lg text-xs bg-white font-semibold"></select>
+              </div>
+              <button type="button" onclick="VerticalReport.refreshPreview()" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Refresh preview</button>
+            </div>
+            <span class="text-[11px] text-slate-500">Top 5 parameters with lowest Recall &amp; lowest Specificity per segment</span>
+          </div>
+          <div id="vr-preview-box" class="space-y-3"></div>
+        </div>
+
+        <!-- Recent Send History -->
+        <details class="border border-[#EAECF0] rounded-xl bg-white">
+          <summary class="px-4 py-2.5 cursor-pointer text-xs font-bold text-slate-700">Recent Vertical Report Send Log</summary>
+          <div id="vr-log-list" class="px-4 pb-4"></div>
+        </details>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-[#EAECF0] bg-white">
+        <p id="vr-status-msg" class="text-[11px] min-h-[16px] flex-1"></p>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="VerticalReport.close()" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold">Close</button>
+          <button id="vr-send-btn" type="button" onclick="VerticalReport.sendNow(this)" class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i><span>Send report now</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- QA list editor (admins) -->
   <div id="qa-list-modal" class="hidden fixed inset-0 z-[90] bg-slate-900/40 flex items-center justify-center p-4">

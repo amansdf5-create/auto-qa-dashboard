@@ -50,14 +50,17 @@ function address(name, email) {
 }
 const wrap76 = b64 => b64.replace(/.{1,76}/g, "$&\r\n");
 
-function buildMime({ from, fromName, to, cc = [], subject, text, html }) {
+function buildMime({ from, fromName, to = [], cc = [], bcc = [], omitBccHeader = false, subject, text, html }) {
   const boundary = `b_${crypto.randomBytes(12).toString("hex")}`;
   const toList = to.map(r => address(r.name, r.email));
   const ccList = cc.map(r => address(r.name, r.email));
+  const bccList = omitBccHeader ? [] : bcc.map(r => address(r.name, r.email));
+  const effectiveTo = toList.length ? toList.join(", ") : address(fromName, from);
   const headers = [
     `From: ${address(fromName, from)}`,
-    `To: ${toList.join(", ")}`,
+    `To: ${effectiveTo}`,
     ccList.length ? `Cc: ${ccList.join(", ")}` : null,
+    bccList.length ? `Bcc: ${bccList.join(", ")}` : null,
     `Subject: ${encodeHeader(subject)}`,
     `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: <${crypto.randomBytes(16).toString("hex")}@${from.split("@")[1]}>`,
@@ -170,13 +173,18 @@ async function sendSmtp(c, mime, recipients) {
 }
 
 // ---------------------------------------------------------------------------
-async function send({ to, cc = [], subject, text, html }) {
+async function send({ to = [], cc = [], bcc = [], subject, text, html }) {
   const c = config();
   if (!c.from) throw new Error("Gmail is not connected or MAIL_FROM is not set on the server");
-  const mime = buildMime({ from: c.from, fromName: c.fromName, to, cc, subject, text, html });
+  const allRecipients = [...to, ...cc, ...bcc];
+  if (!allRecipients.length) throw new Error("Add at least one recipient (To, CC, or BCC)");
+  if (c.transport === "smtp") {
+    const mime = buildMime({ from: c.from, fromName: c.fromName, to, cc, bcc, omitBccHeader: true, subject, text, html });
+    return { transport: "smtp", ...(await sendSmtp(c, mime, allRecipients.map(r => r.email))) };
+  }
+  const mime = buildMime({ from: c.from, fromName: c.fromName, to, cc, bcc, subject, text, html });
   if (c.transport === "gmail_oauth") return { transport: "gmail_oauth", ...(await sendGmailApi(c, mime, true)) };
   if (c.transport === "gmail_api") return { transport: "gmail_api", ...(await sendGmailApi(c, mime)) };
-  if (c.transport === "smtp") return { transport: "smtp", ...(await sendSmtp(c, mime, [...to, ...cc].map(r => r.email))) };
   throw new Error("Email sending is not set up on the server (see README: Daily fail review emails)");
 }
 
