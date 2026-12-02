@@ -3,7 +3,16 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "qa-api-"));
+const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "qa-api-"));
+const TMP_DATA = path.join(TMP_ROOT, "data");
+const TMP_DOWNLOADS = path.join(TMP_ROOT, "downloads");
+const TMP_CACHE = path.join(TMP_ROOT, "compact_cache.json.gz");
+fs.mkdirSync(TMP_DATA, { recursive: true });
+fs.cpSync(path.join(__dirname, "..", "downloads"), TMP_DOWNLOADS, { recursive: true });
+fs.copyFileSync(path.join(__dirname, "..", "server", "compact_cache.json.gz"), TMP_CACHE);
+process.env.DATA_DIR = TMP_DATA;
+process.env.DOWNLOADS_DIR = TMP_DOWNLOADS;
+process.env.CACHE_FILE = TMP_CACHE;
 process.env.DASHBOARD_PASSWORD = "viewer-password-123";
 process.env.ADMIN_PASSWORD = "admin-password-456";
 process.env.SYNC_TOKEN = "sync-token-789-abcdefgh";
@@ -19,7 +28,10 @@ test.before(async () => {
   host = `127.0.0.1:${server.address().port}`;
   base = `http://${host}`;
 });
-test.after(() => server && server.close());
+test.after(() => {
+  if (server) server.close();
+  fs.rmSync(TMP_ROOT, { recursive: true, force: true });
+});
 
 async function call(method, p, { body, cookie, origin = true, headers = {} } = {}) {
   const res = await fetch(base + p, {
@@ -378,8 +390,25 @@ test("single-segment send keeps preview alive for remaining segments and allows 
     assert.equal(second.body.sent, 1);
     assert.equal(second.body.remaining, 0);
 
-    // Now previewId is consumed
-    assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId } })).status, 404);
+    // Unforced resend is blocked by duplicate guard; explicit edit + resend still works on the live preview
+    assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId, segmentCodes: ["PC_MALE"] } })).status, 409);
+    const editedAfter = await call("POST", `/api/review/preview/${pv.body.previewId}/email`, {
+      cookie,
+      body: { segmentCode: "PC_MALE", subject: "Updated PC Male Subject" }
+    });
+    assert.equal(editedAfter.status, 200);
+    const resend = await call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId, segmentCodes: ["PC_MALE"], force: true } });
+    assert.equal(resend.status, 200);
+    assert.equal(resend.body.sent, 1);
+    assert.match(smtp.messages[2].data, /Subject: Updated PC Male Subject/);
+
+    // Staggered single-sheet sync and status metadata
+    const st = await call("GET", "/api/live-sheet/status", { cookie });
+    assert.equal(typeof st.body.dataVersion, "number");
+    assert.ok(st.body.persistenceMode);
+    const nextSync = await call("POST", "/api/live-sheet/sync?mode=next", { cookie });
+    assert.equal(nextSync.status, 200);
+    assert.equal(nextSync.body.syncedSheets.length, 1);
   } finally {
     smtp.close();
     for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];

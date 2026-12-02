@@ -141,15 +141,18 @@ app.get("/api/pipeline/data", auth.requireViewer, wrap(req => {
 // Write endpoints (admin token)
 // ---------------------------------------------------------------------------
 app.post("/api/live-sheet/sync", auth.requireSyncAccess, wrap(async req => {
+  const mode = String(req.query.mode || "").trim();
+  const sheet = req.query.sheet ? String(req.query.sheet).trim() : null;
+  const runSync = () => (sheet || mode === "next") ? dataService.syncNextSheet(sheet || "next") : dataService.syncAllLiveSheets();
   if (req.query.async === "1") {
     const already = Boolean(dataService.syncing);
     if (!already) {
-      dataService.syncAllLiveSheets().catch(e => console.error("[AsyncSync]", e && e.message ? e.message : e));
+      runSync().catch(e => console.error("[AsyncSync]", e && e.message ? e.message : e));
     }
     const st = dataService.getSyncStatus();
     return { started: !already, syncing: true, reason: already ? "sync_in_progress" : null, progress: st.progress };
   }
-  const r = await dataService.syncAllLiveSheets();
+  const r = await runSync();
   // The scheduled job only needs a summary; GitHub Actions logs should not carry sheet details
   if (!req.session) return { success: r.success, partial: r.partial, reason: r.reason, sheetsOk: (r.syncedSheets || []).filter(s => s.status === "ok").length, sheetsTotal: (r.syncedSheets || []).length };
   return r;
@@ -197,18 +200,34 @@ app.use((req, res) => res.sendFile(path.join(publicDir, "index.html")));
 // ---------------------------------------------------------------------------
 function startAutoSync() {
   if (!AUTO_SYNC_MINUTES) return;
-  const run = async () => {
+  const cycleMs = AUTO_SYNC_MINUTES * 60 * 1000;
+  // Catch up on any stale/unsynced sheets sequentially shortly after boot (low peak RAM)
+  const catchUp = async () => {
     try {
-      const r = await dataService.syncAllLiveSheets();
-      if (r.reason === "sync_in_progress") return;
+      const r = await dataService.syncStaleSheets(Math.min(cycleMs, 20 * 60 * 1000));
+      if (r.skipped || r.reason === "sync_in_progress") return;
       const failed = (r.syncedSheets || []).filter(s => s.status !== "ok");
-      console.log(`[Auto-Sync] ${r.syncedSheets.length - failed.length}/${r.syncedSheets.length} sheets ok, ${r.changedFiles.length} changed${failed.length ? `; failed: ${failed.map(f => `${f.name} (${f.error})`).join(", ")}` : ""}`);
+      console.log(`[Auto-Sync Boot] ${r.syncedSheets.length - failed.length}/${r.syncedSheets.length} sheets ok, ${r.changedFiles.length} changed`);
     } catch (e) {
-      console.error("[Auto-Sync] Unexpected error:", e.message);
+      console.error("[Auto-Sync Boot] Unexpected error:", e.message);
     }
   };
-  setTimeout(run, 5 * 60 * 1000).unref(); // periodic refresh after server settles
-  setInterval(run, AUTO_SYNC_MINUTES * 60 * 1000).unref();
+  // Staggered background rotation: 1 sheet per tick so Google Sheets & RAM load stays flat
+  const tickMs = Math.max(2 * 60 * 1000, Math.round(cycleMs / Math.max(1, dataService.liveSheetList().length)));
+  const rotate = async () => {
+    try {
+      const r = await dataService.syncNextSheet();
+      if (r.reason === "sync_in_progress") return;
+      const s = (r.syncedSheets || [])[0];
+      if (s && (s.changed || s.status !== "ok")) {
+        console.log(`[Auto-Sync Stagger] ${s.name}: ${s.status}${s.changed ? " (updated)" : ""}${s.error ? ` (${s.error})` : ""}`);
+      }
+    } catch (e) {
+      console.error("[Auto-Sync Stagger] Unexpected error:", e.message);
+    }
+  };
+  setTimeout(catchUp, 15 * 1000).unref();
+  setInterval(rotate, tickMs).unref();
 }
 
 function startCleanup() {
@@ -220,10 +239,18 @@ function startCleanup() {
 process.on("unhandledRejection", e => console.error("[Process] Unhandled rejection:", e && e.message ? e.message : e));
 
 if (require.main === module) {
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Auto QA dashboard on http://0.0.0.0:${PORT} (storage ${store.PERSISTENT ? "persistent" : "temporary"})`);
-    startAutoSync();
-    startCleanup();
+  (async () => {
+    await store.init();
+    dataService.reloadStoreState();
+    pipelineService.reloadConfig();
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`Auto QA dashboard on http://0.0.0.0:${PORT} (storage: ${store.persistenceMode()})`);
+      startAutoSync();
+      startCleanup();
+    });
+  })().catch(e => {
+    console.error("[Boot] Fatal startup error:", e);
+    process.exit(1);
   });
 }
 

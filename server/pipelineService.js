@@ -71,6 +71,11 @@ class PipelineService {
     this.cache = new Map();
   }
 
+  reloadConfig() {
+    this.config = { ...DEFAULT_CONFIG, ...store.readJson("pipeline_config.json", {}) };
+    this.cache.clear();
+  }
+
   saveConfig(input) {
     const next = { ...this.config };
     for (const [k, v] of Object.entries(input || {})) {

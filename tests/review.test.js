@@ -183,7 +183,7 @@ test("email format template supports custom text, placeholders, per-call agent t
     colQaName: "Reviewer",
     closing: "Regards,\nQA Lead"
   });
-  assert.equal(tpl.tableMode, "per_call");
+  assert.equal(tpl.default.tableMode, "per_call");
   assert.equal(review.templateSource(), process.env.DATA_DIR ? "saved" : "saved_temporary");
 
   const draft = review.draftEmail({
@@ -204,6 +204,29 @@ test("email format template supports custom text, placeholders, per-call agent t
   assert.match(draft.text, /Regards,\nQA Lead$/);
 
   const reset = review.saveEmailTemplate({ reset: true });
-  assert.equal(reset.subject, review.DEFAULT_EMAIL_TEMPLATE.subject);
-  assert.equal(reset.tableMode, "grouped");
+  assert.equal(reset.default.subject, review.DEFAULT_EMAIL_TEMPLATE.subject);
+  assert.equal(reset.default.tableMode, "grouped");
+});
+
+test("email format template supports per-segment overrides and All-segments apply", () => {
+  review.saveEmailTemplate({ scope: "all", template: { subject: "Global {{segment}}", greeting: "Hi all," } });
+  review.saveEmailTemplate({ scope: "O3_MALE_PROBEG", template: { subject: "O3 Special {{segment}}", greeting: "Hi O3 team," } });
+
+  assert.equal(review.getEmailTemplate("O3_MALE_PROBEG").subject, "O3 Special {{segment}}");
+  assert.equal(review.getEmailTemplate("O3 Male").greeting, "Hi O3 team,");
+  assert.equal(review.getEmailTemplate("PC_MALE").subject, "Global {{segment}}");
+
+  // Resetting just one segment restores the All-segments format without affecting All-segments
+  review.saveEmailTemplate({ scope: "O3 Male", reset: true });
+  assert.equal(review.getEmailTemplate("O3_MALE_PROBEG").subject, "Global {{segment}}");
+
+  // Saving "All segments" replaces segment-specific overrides across every segment
+  review.saveEmailTemplate({ scope: "PC_MALE", template: { subject: "PC Only" } });
+  assert.equal(review.getEmailTemplate("PC_MALE").subject, "PC Only");
+  const updatedAll = review.saveEmailTemplate({ scope: "all", template: { subject: "Updated All {{segment}}" } });
+  assert.deepEqual(updatedAll.bySegment, {});
+  assert.equal(review.getEmailTemplate("PC_MALE").subject, "Updated All {{segment}}");
+  assert.equal(review.getEmailTemplate("O3_MALE_PROBEG").subject, "Updated All {{segment}}");
+
+  review.saveEmailTemplate({ scope: "all", reset: true });
 });

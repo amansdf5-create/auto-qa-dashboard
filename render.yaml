@@ -39,10 +39,22 @@ services:
         sync: false
       - key: QA_RECIPIENTS        # "Name, email, Segment; Segment" per QA, separated by |
         sync: false
+      - key: REVIEW_EMAIL_TEMPLATE # JSON from "Copy for Render" in Email format editor
+        sync: false
       # Only for the SMTP fallback (Gmail app password of MAIL_FROM):
       - key: SMTP_PASS
         sync: false
-      # Optional: path of a mounted persistent disk so transcript-error flags and
-      # threshold changes survive restarts (Render Disks are a paid feature)
+      # Optional: free cross-device & cross-restart persistence (no Render Disk needed)
+      # Option 1 (Private GitHub Gist): set STATE_GIST_ID + GITHUB_STATE_TOKEN
+      - key: STATE_GIST_ID
+        sync: false
+      - key: GITHUB_STATE_TOKEN
+        sync: false
+      # Option 2 (Upstash Redis REST): set UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      # Option 3: path of a mounted persistent disk (Render Disks are a paid feature)
       - key: DATA_DIR
         sync: false

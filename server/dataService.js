@@ -11,8 +11,8 @@ const store = require("./store");
 const googleAuth = require("./googleAuth");
 
 const CACHE_VERSION = 5; // bump whenever the parsed shape or the parsing rules change
-const DOWNLOADS_DIR = path.join(__dirname, "..", "downloads");
-const COMPACT_CACHE_FILE = path.join(__dirname, "compact_cache.json.gz");
+const DOWNLOADS_DIR = process.env.DOWNLOADS_DIR ? path.resolve(process.env.DOWNLOADS_DIR) : path.join(__dirname, "..", "downloads");
+const COMPACT_CACHE_FILE = process.env.CACHE_FILE ? path.resolve(process.env.CACHE_FILE) : path.join(__dirname, "compact_cache.json.gz");
 const SYNC_TIMEOUT_MS = 90 * 1000;
 const CSV_TIMEOUT_MS = 60 * 1000;
 const STALE_LOCK_MS = 15 * 60 * 1000;
@@ -233,6 +233,16 @@ class CRMDataService {
       console.log("[Boot] No compatible cache; parsing workbooks sheet by sheet.");
       this.parseFiles(null);
     }
+  }
+
+  reloadStoreState() {
+    this.overrides = store.readJson("overrides.json", {});
+    this.customSegments = store.readJson("custom_segments.json", []);
+    this.syncState = store.readJson("sync_state.json", { lastAttemptAt: null, lastSuccessAt: null, sheets: {} });
+    this.applyOverridesToAll();
+    const missingFiles = [...new Set(this.customSegments.filter(c => !this.segments.has(c.id)).map(c => c.fileName))];
+    if (missingFiles.length) this.parseFiles(missingFiles);
+    this.dataVersion++;
   }
 
   allSegmentDefs() {
@@ -527,11 +537,115 @@ class CRMDataService {
     }
   }
 
+  // Sync a single sheet (or the oldest-checked sheet when sheetId is omitted / "next").
+  // Used by the staggered background scheduler so Google Sheets load and RAM stay flat.
+  async syncNextSheet(sheetId = null) {
+    if (this.syncing && Date.now() - this.syncing.startedAt < STALE_LOCK_MS) {
+      return { success: false, reason: "sync_in_progress", startedAt: new Date(this.syncing.startedAt).toISOString() };
+    }
+    const sheets = this.liveSheetList();
+    if (!sheets.length) return { success: true, syncedSheets: [], changedFiles: [] };
+
+    let target = null;
+    if (sheetId && sheetId !== "next") {
+      target = sheets.find(s => s.id === sheetId || s.fileName === sheetId);
+      if (!target) throw Object.assign(new Error(`Sheet "${sheetId}" not found`), { status: 404 });
+    } else {
+      const checkedAt = s => {
+        const at = this.syncState.sheets && this.syncState.sheets[s.id] && this.syncState.sheets[s.id].at;
+        return at ? Date.parse(at) || 0 : 0;
+      };
+      target = [...sheets].sort((a, b) => checkedAt(a) - checkedAt(b))[0];
+    }
+
+    this.syncing = { startedAt: Date.now(), done: 0, total: 1 };
+    const startedAt = new Date().toISOString();
+    try {
+      let outcome;
+      try {
+        outcome = await this.syncOneSheet(target);
+      } catch (e) {
+        const reason = e.name === "TimeoutError" ? `timed out after ${SYNC_TIMEOUT_MS / 1000}s` : e.message;
+        console.warn(`[Sync] ${target.name}: ${reason}`);
+        outcome = { result: { id: target.id, name: target.name, status: "error", error: reason, at: new Date().toISOString() }, xlsxChanged: null, csvChanged: false };
+      } finally {
+        if (this.syncing) this.syncing.done = 1;
+      }
+
+      if (outcome.xlsxChanged) {
+        this.parseFiles([outcome.xlsxChanged]);
+      } else if (outcome.csvChanged) {
+        this.dataVersion++;
+        this.saveCache();
+      }
+
+      this.syncState.lastAttemptAt = startedAt;
+      if (outcome.result.status === "ok") this.syncState.lastSuccessAt = new Date().toISOString();
+      this.syncState.sheets[target.id] = outcome.result;
+      store.writeJson("sync_state.json", this.syncState);
+
+      return {
+        success: outcome.result.status === "ok",
+        partial: false,
+        startedAt,
+        syncedSheets: [outcome.result],
+        changedFiles: outcome.result.changed ? [outcome.result.name] : [],
+        segmentsLoaded: this.segments.size
+      };
+    } finally {
+      this.syncing = null;
+    }
+  }
+
+  // Sequential catch-up for sheets never checked or older than maxAgeMs (1 sheet at a time).
+  async syncStaleSheets(maxAgeMs = 20 * 60 * 1000) {
+    if (this.syncing && Date.now() - this.syncing.startedAt < STALE_LOCK_MS) {
+      return { success: false, reason: "sync_in_progress" };
+    }
+    const now = Date.now();
+    const sheets = this.liveSheetList().filter(s => {
+      const st = this.syncState.sheets && this.syncState.sheets[s.id];
+      const at = st && st.at ? Date.parse(st.at) || 0 : 0;
+      return !at || (now - at) >= maxAgeMs || st.status !== "ok";
+    });
+    if (!sheets.length) return { success: true, skipped: true, syncedSheets: [], changedFiles: [] };
+
+    this.syncing = { startedAt: now, done: 0, total: sheets.length };
+    const startedAt = new Date().toISOString();
+    const results = [];
+    try {
+      for (const sheet of sheets) {
+        let outcome;
+        try {
+          outcome = await this.syncOneSheet(sheet);
+        } catch (e) {
+          const reason = e.name === "TimeoutError" ? `timed out after ${SYNC_TIMEOUT_MS / 1000}s` : e.message;
+          console.warn(`[Sync] ${sheet.name}: ${reason}`);
+          outcome = { result: { id: sheet.id, name: sheet.name, status: "error", error: reason, at: new Date().toISOString() }, xlsxChanged: null, csvChanged: false };
+        }
+        if (outcome.xlsxChanged) this.parseFiles([outcome.xlsxChanged]);
+        else if (outcome.csvChanged) { this.dataVersion++; this.saveCache(); }
+        this.syncState.sheets[sheet.id] = outcome.result;
+        results.push(outcome.result);
+        if (this.syncing) this.syncing.done++;
+      }
+      const ok = results.filter(r => r.status === "ok").length;
+      this.syncState.lastAttemptAt = startedAt;
+      if (ok > 0) this.syncState.lastSuccessAt = new Date().toISOString();
+      store.writeJson("sync_state.json", this.syncState);
+      return { success: ok === results.length, partial: ok > 0 && ok < results.length, startedAt, syncedSheets: results, changedFiles: results.filter(r => r.changed).map(r => r.name), segmentsLoaded: this.segments.size };
+    } finally {
+      this.syncing = null;
+    }
+  }
+
   getSyncStatus() {
     const segErrors = [...this.segments.values()].filter(s => s.error).map(s => ({ id: s.id, name: s.name, error: s.error }));
     return {
       syncing: Boolean(this.syncing),
       progress: this.syncing ? { done: this.syncing.done, total: this.syncing.total } : null,
+      dataVersion: this.dataVersion,
+      persistenceMode: store.persistenceMode(),
       lastAttemptAt: this.syncState.lastAttemptAt,
       lastSuccessAt: this.syncState.lastSuccessAt,
       autoSyncMinutes: Number(process.env.AUTO_SYNC_MINUTES || 30),
