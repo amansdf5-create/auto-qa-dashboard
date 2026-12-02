@@ -39,9 +39,15 @@ On the Parameter Summary tab, after an Auto QA export is uploaded, admins see **
 2. **Preview emails**: per segment (`group_code`), the top 5 parameters by Fail % for that day, every call that failed any of them, and the split between that segment's QAs (round robin, so counts differ by at most one).
 3. **Send emails** (click twice to confirm). One email per segment goes from `MAIL_FROM` to all of that segment's QAs, addressed "Hi team", with a "Calls per QA" line and a table with one row per parameter and QA: Parameter | Call IDs (grouped) | Segment | QA name.
 
-Guards: a preview can be sent once; sending the same segment and day again needs an explicit "Send again anyway"; every send is logged (`GET /api/review/log`). Segments with no QA mapped are listed as warnings and skipped.
+Guards: a preview blocks accidental duplicate sends for the same segment and day unless explicitly confirmed ("Send again anyway" / Resend); every send is logged (`GET /api/review/log` and **Send log** in the Daily Fail Review tab). Segments with no QA mapped are listed as warnings and skipped.
 
-**QA mapping**: admins click **QA mapping** in the header (or in the email panel). Every segment is listed (PC Male to Presales Male, plus any segment found in the upload); add a QA name and email under each one, or add another segment by name or `group_code`. The same QA can sit under several segments. "Paste a list instead" accepts `Name, email, Segment; Segment` per line. On Render free there is no persistent disk, so copy that text into the `QA_RECIPIENTS` setting (one QA per line, or separated by `|`); it is used whenever nothing is saved.
+**QA mapping & Email format**: admins click **QA mapping** or **Email format**. In **Email format**, pick **All segments** to apply a single format to every segment at once, or pick an individual segment to customize only that segment, and click any variable chip (`{{segment}}`, `{{date}}`, `{{calls}}`, etc.) to insert it at the cursor.
+
+**Keeping mappings, Gmail login & formats across restarts and devices (Render free tier):**
+Render's free disk resets on restarts. To keep QA mappings, the connected Gmail account, email formats, send log, and overrides permanently shared across all users and devices without a paid Render Disk, set **either**:
+- **Private GitHub Gist (free):** `STATE_GIST_ID` and `GITHUB_STATE_TOKEN` (a personal access token with `gist` scope pointing to one secret Gist).
+- **Upstash Redis (free):** `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
+*(Fallback if neither is set: `QA_RECIPIENTS`, `GMAIL_TOKEN_ENC`, and `REVIEW_EMAIL_TEMPLATE` env vars plus browser `localStorage` auto-restore.)*
 
 **Sending setup** (pick one):
 
@@ -91,7 +97,7 @@ Without a service account, every Google Sheet must be shared as "Anyone with the
 
 ### Sync every 30 minutes on the free plan
 
-Render's free plan sleeps when idle, which stops the server's own timer. `.github/workflows/sync.yml` wakes the server and runs a sync every 30 minutes. Add two repository secrets (Settings, Secrets and variables, Actions): `DASHBOARD_URL` (for example `https://auto-qa-dashboard.onrender.com`) and `SYNC_TOKEN`.
+The server runs a lightweight sequential catch-up 15 seconds after startup and then rotates through the 5 Google Sheets one sheet at a time (`~6` minutes apart for a 30-minute cycle via `AUTO_SYNC_MINUTES`), while logged-in browsers auto-refresh every 60 seconds when new data arrives. Because Render's free plan sleeps when idle, `.github/workflows/sync.yml` wakes the server and triggers a sync every 30 minutes. Add two repository secrets (Settings, Secrets and variables, Actions): `DASHBOARD_URL` (for example `https://auto-qa-dashboard.onrender.com`) and `SYNC_TOKEN`.
 
 ## Tests
 

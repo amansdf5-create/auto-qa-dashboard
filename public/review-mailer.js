@@ -14,9 +14,16 @@
     draftEditMode: false,
     recipients: [],
     template: null,
+    templateBundle: null,
+    templateScope: "all",
+    templateVariables: [],
     templateDefaults: null,
     templateSource: "default",
-    segmentsMeta: []
+    persistent: false,
+    persistenceMode: "temporary",
+    lastTplField: null,
+    segmentsMeta: [],
+    log: []
   };
   const $ = id => document.getElementById(id);
   const isAdmin = () => document.body.dataset.role === "admin";
@@ -119,8 +126,13 @@
     const via = { gmail_oauth: "Gmail (signed in)", gmail_api: "Gmail API", smtp: "Gmail SMTP" }[st.transport] || st.transport;
     const btn = "ml-2 px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold inline-block";
     if (st.transport === "gmail_oauth") {
+      const persistHint = st.ready && !st.persistent
+        ? `<div class="text-[10px] text-amber-700 mt-1">Temporary disk: connection will reset when Render restarts unless <code>STATE_GIST_ID</code> + <code>GITHUB_STATE_TOKEN</code> (or <code>UPSTASH_REDIS_REST_URL</code> / <code>GMAIL_TOKEN_ENC</code> / <code>DATA_DIR</code>) is set on Render.</div>`
+        : st.ready && st.persistent
+          ? `<div class="text-[10px] text-emerald-700 mt-0.5">Saved permanently — stays connected across restarts and all devices.</div>`
+          : "";
       $("review-mail-status").innerHTML = st.ready
-        ? `Sends from <strong>${esc(st.from)}</strong> via ${via} <a href="/api/review/oauth/start" class="${btn}">Reconnect</a><button onclick="ReviewMailer.disconnectGmail(this)" class="${btn}">Disconnect</button>`
+        ? `Sends from <strong>${esc(st.from)}</strong> via ${via} <a href="/api/review/oauth/start" class="${btn}">Reconnect</a><button onclick="ReviewMailer.disconnectGmail(this)" class="${btn}">Disconnect</button>${persistHint}`
         : `<span class="text-amber-700 font-semibold">Gmail OAuth client ready — click Connect Gmail to sign in${st.from ? ` as <strong>${esc(st.from)}</strong>` : ""}.</span> <a href="/api/review/oauth/start" class="${btn} border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100">Connect Gmail</a>
            <div class="text-[10px] text-slate-500 mt-1 break-all">Redirect URI required in Google Cloud Console: <code>${esc(st.redirectUri)}</code></div>`;
     } else {
@@ -142,8 +154,10 @@
     const res = await api("/api/review/recipients");
     if (!res.ok) return;
     let body = await res.json();
-    // Auto-restore QA mapping from browser backup if free Render host restarted with empty storage
-    if (body.source === "none" && (!body.recipients || !body.recipients.length)) {
+    R.persistent = Boolean(body.persistent);
+    R.persistenceMode = body.persistenceMode || (R.persistent ? "disk" : "temporary");
+    // Auto-restore QA mapping from browser backup ONLY on ephemeral hosts without remote/disk persistence
+    if (!body.persistent && body.source === "none" && (!body.recipients || !body.recipients.length)) {
       const backup = readLS(LS_QA_KEY);
       if (Array.isArray(backup) && backup.length) {
         const restoreRes = await apiWrite("/api/review/recipients", { body: JSON.stringify({ recipients: backup }) });
@@ -155,7 +169,7 @@
     }
     R.recipients = body.recipients || [];
     R.source = body.source;
-    if (R.recipients.length) writeLS(LS_QA_KEY, R.recipients);
+    if (!body.persistent && R.recipients.length) writeLS(LS_QA_KEY, R.recipients);
     const badge = $("review-qa-count");
     if (badge) badge.innerText = `(${R.recipients.length})`;
   }
@@ -164,22 +178,26 @@
     const res = await api("/api/review/template");
     if (!res.ok) return;
     let body = await res.json();
-    if (body.source === "default") {
+    R.persistent = Boolean(body.persistent);
+    R.persistenceMode = body.persistenceMode || (R.persistent ? "disk" : "temporary");
+    if (!body.persistent && body.source === "default") {
       const backup = readLS(LS_TPL_KEY);
       if (backup && typeof backup === "object") {
-        const restoreRes = await apiWrite("/api/review/template", { body: JSON.stringify({ template: backup }) });
+        const restoreRes = await apiWrite("/api/review/template", { body: JSON.stringify(backup.default ? { scope: "all", template: backup.default } : { scope: "all", template: backup }) });
         if (restoreRes.ok) body = await restoreRes.json();
       }
     }
-    R.template = body.template;
+    R.templateBundle = body.bundle || { default: body.template, bySegment: {} };
+    R.template = R.templateBundle.default || body.template;
+    R.templateVariables = body.variables || [];
     R.templateDefaults = body.defaults;
     R.templateSource = body.source;
   }
 
   const SOURCE_NOTE = {
-    env: "Loaded from QA_RECIPIENTS on Render. Saving here updates this session until restart.",
-    saved_temporary: "Saved on server & backed up in this browser (auto-restores on restart). Click Copy for Render to paste into QA_RECIPIENTS on Render so all team browsers share it.",
-    saved: "", none: ""
+    env: "Loaded from QA_RECIPIENTS on Render. Saving updates server storage.",
+    saved_temporary: "Saved on server (ephemeral disk) & backed up in this browser. For permanent cross-device sharing, set STATE_GIST_ID + GITHUB_STATE_TOKEN (or UPSTASH_REDIS_REST_URL / QA_RECIPIENTS) on Render.",
+    saved: "Saved permanently — shared across all devices and restarts.", none: ""
   };
 
   // ---------------------------------------------------------------------------
@@ -454,7 +472,10 @@
     if (!res.ok && !body.results) {
       renderPreview();
       const outFail = $(targetId);
-      if (outFail) outFail.innerHTML = `<p class="text-[11px] text-rose-600">${esc(body.error || `Send failed (HTTP ${res.status})`)}</p>`;
+      if (outFail) {
+        const refreshBtn = res.status === 404 ? ` <button onclick="ReviewMailer.preview()" class="ml-2 px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold">Refresh preview</button>` : "";
+        outFail.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700 flex flex-wrap items-center gap-2"><span>${esc(body.error || `Send failed (HTTP ${res.status})`)}</span>${refreshBtn}</div>`;
+      }
       return;
     }
 
@@ -531,7 +552,7 @@
     badge.innerText = m.sent ? "Sent ✓" : m.custom ? "Edited · Ready" : "Ready to send";
     $("draft-modal-meta").innerHTML = `To: <strong>${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}</strong> · ${fmt(m.calls)} call(s) (${fmt(ids.length)} unique Call IDs)`;
     const editToggle = $("draft-modal-edit-toggle");
-    if (editToggle) editToggle.innerText = R.draftEditMode ? "Back to preview" : "Edit this draft";
+    if (editToggle) editToggle.innerText = R.draftEditMode ? "Back to preview" : "Quick draft tweak";
 
     if (R.draftEditMode) {
       $("draft-modal-body").innerHTML = `
@@ -619,7 +640,11 @@
     };
     const res = await apiWrite(`/api/review/preview/${encodeURIComponent(p.previewId)}/email`, { body: JSON.stringify(payload) });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) { $("draft-modal-status").innerHTML = `<span class="text-rose-600">${esc(body.error || "Could not update draft")}</span>`; return; }
+    if (!res.ok) {
+      const refreshBtn = res.status === 404 ? ` <button onclick="ReviewMailer.closeDraft(); ReviewMailer.preview()" class="ml-2 underline font-semibold text-slate-800">Refresh preview</button>` : "";
+      $("draft-modal-status").innerHTML = `<span class="text-rose-600">${esc(body.error || "Could not update draft")}</span>${refreshBtn}`;
+      return;
+    }
     const idx = p.emails.findIndex(x => codeKey(x) === code);
     if (idx >= 0) p.emails[idx] = body.email;
     R.draftEditMode = false;
@@ -721,10 +746,143 @@
     };
   }
 
-  async function openTemplateEditor() {
+  const DEFAULT_VARS = [
+    { key: "segment", label: "{{segment}}", desc: "Segment name (e.g. O3 Male)" },
+    { key: "segment_code", label: "{{segment_code}}", desc: "Raw group_code" },
+    { key: "date", label: "{{date}}", desc: "Formatted date (e.g. 1 December 2026)" },
+    { key: "iso_date", label: "{{iso_date}}", desc: "ISO date (2026-12-01)" },
+    { key: "calls", label: "{{calls}}", desc: "Failed call count" },
+    { key: "calls_word", label: "{{calls_word}}", desc: "\"call\" or \"calls\"" },
+    { key: "top_count", label: "{{top_count}}", desc: "Count of top parameters" },
+    { key: "top_parameters", label: "{{top_parameters}}", desc: "Top failing parameters + Fail %" },
+    { key: "qa_split", label: "{{qa_split}}", desc: "Calls per QA split" },
+    { key: "due_by", label: "{{due_by}}", desc: "Review due-by text" },
+    { key: "sender", label: "{{sender}}", desc: "Sender name" }
+  ];
+
+  function tplNormKey(seg) {
+    const s = String(seg || "").trim();
+    if (!s || s === "all" || s === "__all__") return "all";
+    const c = s.toUpperCase();
+    let m = c.match(/^O(\d+)\+?_?(MALE|FEMALE)/);
+    if (m) return `o${m[1]}${m[2].toLowerCase()}`;
+    m = c.match(/^PC_?(MALE|FEMALE)/);
+    if (m) return `pc${m[1].toLowerCase()}`;
+    m = c.match(/^PRE_?SALES_?(MALE|FEMALE)/);
+    if (m) return `presales${m[1].toLowerCase()}`;
+    return normSeg(s);
+  }
+
+  function templateScopeOptions() {
+    const bundle = R.templateBundle || { default: R.template || R.templateDefaults, bySegment: {} };
+    const bySeg = bundle.bySegment || {};
+    const list = [];
+    const seen = new Set();
+    const add = (value, label) => {
+      const k = tplNormKey(value);
+      if (!k || k === "all" || seen.has(k)) return;
+      seen.add(k);
+      list.push({ value, label, custom: Boolean(bySeg[k]) });
+    };
+    for (const s of (R.segmentsMeta || [])) add(s.code || s.label, s.label || s.code);
+    for (const s of DEFAULT_SEGMENTS) add(s, s);
+    for (const q of (R.recipients || [])) for (const s of (q.segments || [])) add(s, s);
+    return list;
+  }
+
+  function renderTemplateScopeDropdown(selectedScope) {
+    const sel = $("tpl-scope");
+    if (!sel) return;
+    const bundle = R.templateBundle || { default: R.template || R.templateDefaults, bySegment: {} };
+    const customCount = Object.keys(bundle.bySegment || {}).length;
+    const opts = templateScopeOptions();
+    sel.innerHTML = `<option value="all">All segments (applies to every segment)${customCount ? ` — ${customCount} custom` : ""}</option>` +
+      opts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}${o.custom ? " ★ Custom" : ""}</option>`).join("");
+    const targetNorm = tplNormKey(selectedScope);
+    let matched = "all";
+    if (targetNorm !== "all") {
+      const hit = opts.find(o => tplNormKey(o.value) === targetNorm);
+      matched = hit ? hit.value : selectedScope;
+      if (!hit && selectedScope) sel.innerHTML += `<option value="${esc(selectedScope)}">${esc(selectedScope)}</option>`;
+    }
+    sel.value = matched;
+    R.templateScope = matched;
+    updateTemplateScopeBadge();
+  }
+
+  function updateTemplateScopeBadge() {
+    const badge = $("tpl-scope-badge");
+    if (!badge) return;
+    const bundle = R.templateBundle || { default: R.template || R.templateDefaults, bySegment: {} };
+    const k = tplNormKey(R.templateScope);
+    if (k === "all") {
+      const n = Object.keys(bundle.bySegment || {}).length;
+      badge.className = "text-[11px] font-semibold text-indigo-700";
+      badge.innerText = n ? `Saving updates ALL segments (replaces ${n} segment-specific override${n === 1 ? "" : "s"})` : "Shared format for every segment";
+    } else if (bundle.bySegment && bundle.bySegment[k]) {
+      badge.className = "text-[11px] font-semibold text-amber-700";
+      badge.innerText = "Custom format for this segment (click Reset default to inherit All segments)";
+    } else {
+      badge.className = "text-[11px] font-semibold text-slate-600";
+      badge.innerText = "Currently using the \"All segments\" format — editing here customizes only this segment";
+    }
+  }
+
+  function onTemplateScopeChange(scope) {
+    R.templateScope = scope || "all";
+    const bundle = R.templateBundle || { default: R.template || R.templateDefaults, bySegment: {} };
+    const k = tplNormKey(R.templateScope);
+    const t = k !== "all" && bundle.bySegment && bundle.bySegment[k] ? bundle.bySegment[k] : (bundle.default || R.templateDefaults);
+    fillTemplateForm(t);
+    updateTemplateScopeBadge();
+    setTplMsg("", "warn");
+  }
+
+  function renderVariablesBar() {
+    const bar = $("tpl-vars-bar");
+    if (!bar) return;
+    const vars = (R.templateVariables && R.templateVariables.length) ? R.templateVariables : DEFAULT_VARS;
+    bar.innerHTML = vars.map(v =>
+      `<button type="button" onmousedown="event.preventDefault()" onclick="ReviewMailer.insertVariable('${esc(v.key)}')" title="${esc(v.desc)}" class="px-2 py-0.5 rounded-md bg-white border border-indigo-200 hover:bg-indigo-100 hover:border-indigo-300 text-[11px] font-mono text-indigo-900 transition">${esc(v.label)}</button>`
+    ).join("");
+  }
+
+  function wireTemplateFieldTracking() {
+    const modal = $("review-template-modal");
+    if (!modal || modal.dataset.tracked === "1") return;
+    modal.dataset.tracked = "1";
+    modal.addEventListener("focusin", e => {
+      const el = e.target;
+      if (el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && el.type === "text")) && el.id && el.id.startsWith("tpl-")) {
+        R.lastTplField = el;
+      }
+    });
+  }
+
+  function insertVariable(key) {
+    const token = `{{${key}}}`;
+    const el = (R.lastTplField && R.lastTplField.isConnected) ? R.lastTplField : $("tpl-intro");
+    if (!el) return;
+    const start = typeof el.selectionStart === "number" ? el.selectionStart : el.value.length;
+    const end = typeof el.selectionEnd === "number" ? el.selectionEnd : el.value.length;
+    el.value = el.value.slice(0, start) + token + el.value.slice(end);
+    el.focus();
+    const pos = start + token.length;
+    try { el.setSelectionRange(pos, pos); } catch { /* ignore */ }
+  }
+
+  async function openTemplateEditor(scope = "all") {
     await loadTemplate();
-    fillTemplateForm(R.template || R.templateDefaults);
-    setTplMsg(R.templateSource === "saved_temporary" ? "Backed up in browser & server (use Copy for Render for team-wide persistence across restarts)." : "", "warn");
+    wireTemplateFieldTracking();
+    renderVariablesBar();
+    renderTemplateScopeDropdown(scope || "all");
+    onTemplateScopeChange(R.templateScope || "all");
+    R.lastTplField = $("tpl-intro");
+    if (!R.persistent && R.templateSource === "saved_temporary") {
+      setTplMsg("Saved on server & this browser. For permanent cross-device sharing, set STATE_GIST_ID + GITHUB_STATE_TOKEN (or Copy for Render) in Render.", "warn");
+    } else if (R.persistent) {
+      setTplMsg("Saved permanently — shared across all devices and restarts.", "ok");
+    }
     $("review-template-modal").classList.remove("hidden");
   }
 
@@ -732,31 +890,51 @@
 
   async function saveTemplateEditor() {
     const tpl = readTemplateForm();
-    const res = await apiWrite("/api/review/template", { body: JSON.stringify({ template: tpl }) });
+    const scope = R.templateScope || "all";
+    const res = await apiWrite("/api/review/template", { body: JSON.stringify({ scope, template: tpl }) });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return setTplMsg(body.error || "Could not save format", "error");
-    R.template = body.template;
+    R.templateBundle = body.bundle || { default: body.template, bySegment: {} };
+    R.template = R.templateBundle.default || body.template;
     R.templateSource = body.source;
-    writeLS(LS_TPL_KEY, R.template);
-    setTplMsg("Saved email format & backed up in browser.", "ok");
-    if (R.preview) await preview();
+    R.persistent = Boolean(body.persistent);
+    if (!R.persistent) writeLS(LS_TPL_KEY, R.templateBundle);
+    renderTemplateScopeDropdown(scope);
+    setTplMsg(
+      scope === "all"
+        ? (R.persistent ? "Saved format for all segments permanently." : "Saved format for all segments.")
+        : (R.persistent ? "Saved custom format for this segment permanently." : "Saved custom format for this segment."),
+      "ok"
+    );
+    if (R.preview) {
+      const activeCode = R.activeDraftCode;
+      await preview();
+      if (activeCode) { R.activeDraftCode = activeCode; renderDraftModalBody(); }
+    }
     setTimeout(closeTemplateEditor, 700);
   }
 
   async function resetTemplateEditor() {
-    const res = await apiWrite("/api/review/template", { body: JSON.stringify({ reset: true }) });
+    const scope = R.templateScope || "all";
+    const res = await apiWrite("/api/review/template", { body: JSON.stringify({ scope, reset: true }) });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) return;
-    R.template = body.template;
+    R.templateBundle = body.bundle || { default: body.template, bySegment: {} };
+    R.template = R.templateBundle.default || body.template;
     R.templateSource = body.source;
-    writeLS(LS_TPL_KEY, null);
-    fillTemplateForm(R.template);
-    setTplMsg("Reset to default format.", "ok");
-    if (R.preview) await preview();
+    if (!R.persistent) writeLS(LS_TPL_KEY, scope === "all" ? null : R.templateBundle);
+    renderTemplateScopeDropdown(scope);
+    onTemplateScopeChange(scope);
+    setTplMsg(scope === "all" ? "Reset all segments to factory default." : "Reset this segment back to the All segments format.", "ok");
+    if (R.preview) {
+      const activeCode = R.activeDraftCode;
+      await preview();
+      if (activeCode) { R.activeDraftCode = activeCode; renderDraftModalBody(); }
+    }
   }
 
   async function copyTemplateEnv() {
-    const json = JSON.stringify(readTemplateForm());
+    const json = JSON.stringify(R.templateBundle || { default: readTemplateForm(), bySegment: {} });
     try {
       await navigator.clipboard.writeText(json);
       setTplMsg("Copied REVIEW_EMAIL_TEMPLATE JSON — paste into Render Environment to persist across restarts.", "ok");
@@ -885,7 +1063,10 @@
     if (!res.ok) return setMsg(body.error || "Could not save", "error");
     R.recipients = body.recipients;
     R.source = body.source;
-    writeLS(LS_QA_KEY, R.recipients.length ? R.recipients : null);
+    R.persistent = Boolean(body.persistent);
+    MAP = mapFromRecipients(R.recipients);
+    renderMap();
+    if (!R.persistent) writeLS(LS_QA_KEY, R.recipients.length ? R.recipients : null);
     $("qa-list-text").value = R.recipients.map(q => `${q.name}, ${q.email}, ${q.segments.join("; ")}`).join("\n");
     const c = $("review-qa-count"); if (c) c.innerText = `(${R.recipients.length})`;
     setMsg(`Saved ${R.recipients.length} QA(s).` + (SOURCE_NOTE[R.source] ? " " + SOURCE_NOTE[R.source] : ""), R.source === "saved_temporary" ? "warn" : "ok");
@@ -893,11 +1074,93 @@
     if (R.source !== "saved_temporary") setTimeout(closeQaList, 900);
   }
 
+  // ---------------------------------------------------------------------------
+  // Send Log modal (#review-log-modal)
+  // ---------------------------------------------------------------------------
+  function formatIst(iso) {
+    if (!iso) return "-";
+    try {
+      return new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
+    } catch { return String(iso); }
+  }
+
+  function renderLog() {
+    const body = $("review-log-body");
+    const countEl = $("review-log-count");
+    if (!body) return;
+    const statusFilter = $("review-log-status") ? $("review-log-status").value : "";
+    const q = ($("review-log-search") ? $("review-log-search").value : "").trim().toLowerCase();
+    const rows = (R.log || []).filter(item => {
+      if (statusFilter && item.status !== statusFilter) return false;
+      if (!q) return true;
+      return `${item.segment || ""} ${item.segmentCode || ""} ${item.date || ""} ${item.to || ""} ${item.error || ""}`.toLowerCase().includes(q);
+    });
+    if (countEl) countEl.innerText = `Showing ${fmt(rows.length)} of ${fmt((R.log || []).length)} logged send(s)`;
+    if (!rows.length) {
+      body.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">${(R.log || []).length ? "No log entries match your filter." : "No review emails have been logged yet."}</p>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="overflow-x-auto border border-[#EAECF0] rounded-xl">
+        <table class="w-full text-left border-collapse text-[11px]">
+          <thead class="bg-slate-50 text-slate-600 border-b border-[#EAECF0]">
+            <tr>
+              <th class="px-3 py-2 font-semibold whitespace-nowrap">Sent at (IST)</th>
+              <th class="px-3 py-2 font-semibold whitespace-nowrap">Review day</th>
+              <th class="px-3 py-2 font-semibold">Segment</th>
+              <th class="px-3 py-2 font-semibold">Recipients</th>
+              <th class="px-3 py-2 font-semibold text-right">Calls</th>
+              <th class="px-3 py-2 font-semibold">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${rows.map(r => `
+              <tr class="align-top bg-white">
+                <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${esc(formatIst(r.at))}</td>
+                <td class="px-3 py-2 font-mono text-slate-700 whitespace-nowrap">${esc(r.date || "-")}</td>
+                <td class="px-3 py-2 font-semibold text-slate-900 whitespace-nowrap">${esc(r.segment || r.segmentCode || "-")}</td>
+                <td class="px-3 py-2 text-slate-700 break-all">${esc(r.to || "-")}</td>
+                <td class="px-3 py-2 text-right tabular-nums text-slate-700">${fmt(r.calls)}</td>
+                <td class="px-3 py-2">
+                  ${r.status === "sent"
+                    ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Sent</span>`
+                    : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">Failed</span>`}
+                  ${r.error ? `<div class="text-[10px] text-rose-700 mt-1 break-words">${esc(r.error)}</div>` : ""}
+                </td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  async function loadLog() {
+    const body = $("review-log-body");
+    if (body) body.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">Loading send log...</p>`;
+    const res = await api("/api/review/log");
+    if (!res.ok) {
+      if (body) body.innerHTML = `<p class="text-xs text-rose-600 text-center py-8">Could not load send log (HTTP ${res.status}).</p>`;
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    R.log = Array.isArray(data.log) ? data.log : [];
+    renderLog();
+  }
+
+  function openLog() {
+    $("review-log-modal").classList.remove("hidden");
+    loadLog();
+  }
+
+  function closeLog() {
+    $("review-log-modal").classList.add("hidden");
+  }
+
   window.ReviewMailer = {
     disconnectGmail, addQa, removeQa, addSegment, applyPaste, copyQaEnv,
     onAnalysis, onShow, preview, setPreviewFilter, send, sendOne, _sendList,
     openDraft, closeDraft, toggleDraftEdit, saveDraftEdit, resetDraftEdit, copyDraftCallIds, sendFromDraft,
-    openTemplateEditor, closeTemplateEditor, saveTemplateEditor, resetTemplateEditor, copyTemplateEnv,
+    openTemplateEditor, closeTemplateEditor, saveTemplateEditor, resetTemplateEditor, copyTemplateEnv, onTemplateScopeChange, insertVariable,
+    openLog, closeLog, loadLog, renderLog,
     openQaList, closeQaList, saveQaList, _state: R
   };
 })();

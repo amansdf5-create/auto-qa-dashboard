@@ -1,17 +1,18 @@
 # Handoff: daily fail review emails
 
-Branch `daily-review`, on top of `main` at b581eb7. Everything below is built and tested (80 automated tests passing, plus a headless browser run on a real Auto QA export).
+On `main` (merged and extended beyond the initial `daily-review` branch). Everything below is built and tested (`npm test`, 85 automated tests passing).
 
 ## What the feature does
 
-Parameter Summary tab, admin only, after an Auto QA export is uploaded:
+Daily Fail Review tab (below Parameter Summary), admin only, after an Auto QA export is uploaded:
 
-1. Pick a day (`evaluated_at`, IST).
+1. Pick a day (`evaluated_at`, IST) and optional segment filter.
 2. Per segment (`group_code`): top 5 parameters by Fail % that day (minimum 10 evaluated calls per parameter), every call that failed any of them, split round robin between that segment's QAs.
-3. Preview, then Send (two clicks). One email per segment to all of its QAs, from `MAIL_FROM`, greeting "Hi team", a "Calls per QA" line, and a table with one row per parameter and QA: Parameter | Call IDs (grouped) | Segment | QA name.
-4. Guards: preview is single use, same segment and day needs "Send again anyway", every send is logged.
+3. Preview, customize format/draft if needed, then Send (two clicks). One email per segment to all of its QAs, from `MAIL_FROM`, greeting "Hi team", a "Calls per QA" line, and a table (grouped by Parameter & QA, or one row per Call with Agent).
+4. Guards: same segment and day needs "Send again anyway" / Resend; every send is logged (`GET /api/review/log` and the **Send log** modal).
 
 QA mapping: header button **QA mapping** (admin). Segment-wise editor: QA name and email under each segment.
+Email format: **Email format** button (admin) to edit reusable subject/body/table layout/signature, plus **Copy for Render** (`REVIEW_EMAIL_TEMPLATE`).
 
 ## Files
 

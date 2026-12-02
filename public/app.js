@@ -159,7 +159,8 @@ async function startApp() {
     const sheetBadge = document.getElementById("active-segment-sheet-badge");
     const sheetText = document.getElementById("active-segment-sheet-text");
     if (sheetBadge) {
-      if (activeSeg.sheetUrl) {
+      const showSheetBadge = ["dashboard", "vertical", "calls", "auditors", "pipeline"].includes(state.currentView);
+      if (activeSeg.sheetUrl && showSheetBadge) {
         sheetBadge.href = activeSeg.sheetUrl;
         sheetBadge.classList.remove("hidden");
         if (sheetText) sheetText.innerText = `${activeSeg.name} Sheet`;
@@ -192,39 +193,31 @@ async function startApp() {
   startAutoSyncPolling();
 }
 
-// Background Auto-sync polling: Checks for new Google Sheet syncs every 30 seconds
+// Background Auto-sync polling: Checks for new Google Sheet syncs every 60 seconds
 function startAutoSyncPolling() {
   setInterval(async () => {
-    if (state.isAutoSyncing) return;
+    if (state.isAutoSyncing || document.visibilityState === "hidden") return;
     try {
-      const res = await api("/api/live-sheet/status");
-      if (!res.ok) return;
-      const status = await res.json();
-      
-      const lastSyncTime = document.getElementById("live-sync-last-time");
-      if (lastSyncTime) {
-        lastSyncTime.innerText = `Last successful sync: ${formatAgo(status.lastSuccessAt)}`;
-      }
+      const status = await checkLiveSheetStatus();
+      if (!status) return;
+      const versionChanged = typeof status.dataVersion === "number" && state.lastDataVersion !== undefined && status.dataVersion !== state.lastDataVersion;
+      const syncChanged = status.lastSuccessAt && status.lastSuccessAt !== state.lastSyncedAt;
 
-      if (state.lastSyncedAt && status.lastSuccessAt && status.lastSuccessAt !== state.lastSyncedAt) {
-        console.log("[AutoSync] New sync detected on server:", status.lastSuccessAt);
+      if (versionChanged || syncChanged) {
+        console.log("[AutoSync] New sync detected on server:", status.lastSuccessAt, "v" + status.dataVersion);
         state.isAutoSyncing = true;
         state.lastSyncedAt = status.lastSuccessAt;
+        if (typeof status.dataVersion === "number") state.lastDataVersion = status.dataVersion;
 
-        // Invalidate frontend caches so fresh data is loaded
-        state.segmentCache = {};
-
-        // Silently reload segments metadata and active segment data
-        await loadSegments();
-        await loadSegmentFull(state.currentSegment);
-        if (state.currentView === "pipeline") {
-          await loadPipelineData(state.currentSegment);
+        if (versionChanged) {
+          state.segmentCache = {};
+          await loadSegments();
+          await loadSegmentFull(state.currentSegment);
+          if (state.currentView === "pipeline") {
+            await loadPipelineData(state.currentSegment);
+          }
+          showToast("✓ Auto-synced with recent Google Sheets data");
         }
-
-        showToast("✓ Auto-synced with recent Google Sheets data");
-        state.isAutoSyncing = false;
-      } else if (!state.lastSyncedAt && status.lastSuccessAt) {
-        state.lastSyncedAt = status.lastSuccessAt;
       }
     } catch (e) {
       console.debug("[AutoSync] Poll check skipped:", e.message);
@@ -346,7 +339,8 @@ async function switchSegment(segmentId) {
     const sheetBadge = document.getElementById("active-segment-sheet-badge");
     const sheetText = document.getElementById("active-segment-sheet-text");
     if (sheetBadge) {
-      if (seg.sheetUrl) {
+      const showSheetBadge = ["dashboard", "vertical", "calls", "auditors", "pipeline"].includes(state.currentView);
+      if (seg.sheetUrl && showSheetBadge) {
         sheetBadge.href = seg.sheetUrl;
         sheetBadge.classList.remove("hidden");
         if (sheetText) sheetText.innerText = `${seg.name} Sheet`;
@@ -1669,6 +1663,23 @@ function switchView(viewName) {
   const viewReview = document.getElementById("view-review");
   if (viewReview) viewReview.classList.toggle("hidden", viewName !== "review");
 
+  // Show global segment pills and dashboard filters only on tabs that actually use them
+  const showSegmentBar = ["dashboard", "vertical", "calls", "auditors", "pipeline"].includes(viewName);
+  const showFilterBar = ["dashboard", "vertical", "calls", "auditors"].includes(viewName);
+  const segBar = document.getElementById("segment-selector-bar");
+  if (segBar) segBar.classList.toggle("hidden", !showSegmentBar);
+  const filterBar = document.getElementById("dashboard-filter-bar");
+  if (filterBar) filterBar.classList.toggle("hidden", !showFilterBar);
+  const segBadge = document.getElementById("active-segment-badge");
+  if (segBadge) segBadge.classList.toggle("hidden", !showSegmentBar);
+  const sheetBadge = document.getElementById("active-segment-sheet-badge");
+  if (sheetBadge) {
+    const activeSeg = state.segments.find(s => s.id === state.currentSegment);
+    sheetBadge.classList.toggle("hidden", !showSegmentBar || !activeSeg || !activeSeg.sheetUrl);
+  }
+  const searchWrap = document.getElementById("global-search-wrap");
+  if (searchWrap) searchWrap.classList.toggle("hidden", !showFilterBar);
+
   const titles = {
     dashboard: "Dashboard",
     vertical: "Accuracy (Vertical)",
@@ -1969,7 +1980,8 @@ async function checkLiveSheetStatus() {
     const prog = status.syncing && status.progress ? ` (${status.progress.done}/${status.progress.total})` : "";
     if (text) text.innerText = status.syncing ? `Syncing${prog}...` : `${okCount}/${sheets.length} sheets synced`;
     if (lastSyncTime) lastSyncTime.innerText = `Last successful sync: ${formatAgo(status.lastSuccessAt)}${stale ? " (stale)" : ""}`;
-    state.lastSyncedAt = state.lastSyncedAt || status.lastSuccessAt;
+    if (state.lastSyncedAt === undefined) state.lastSyncedAt = status.lastSuccessAt || null;
+    if (state.lastDataVersion === undefined && typeof status.dataVersion === "number") state.lastDataVersion = status.dataVersion;
 
     if (container) {
       const segErr = (status.segmentErrors || []).map(e => `<div class="p-2 mb-2 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700"><b>${esc(e.name)}:</b> ${esc(e.error)}</div>`).join("");

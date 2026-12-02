@@ -86,13 +86,13 @@
               <i data-lucide="plus" class="w-3.5 h-3.5"></i>
             </button>
           </div>
-          <div id="sidebar-segments" class="space-y-0.5 max-h-48 overflow-y-auto pr-0.5">
+          <div id="sidebar-segments" class="space-y-0.5 max-h-40 overflow-y-auto pr-0.5">
             <!-- Dynamically populated -->
           </div>
         </div>
 
         <!-- Compact Add Segment Box -->
-        <div class="p-3 bg-slate-50 border border-[#EAECF0] rounded-xl text-[11px]">
+        <div class="p-3 bg-slate-50 border border-[#EAECF0] rounded-xl text-[11px] mb-2">
           <span class="font-bold text-slate-800 block mb-0.5">Daily Segments</span>
           <p class="text-slate-500 leading-tight mb-2 text-[10px]">Add new segment or live Google Sheet.</p>
           <button onclick="openAddSegmentModal()" class="w-full bg-white border border-slate-200 hover:border-slate-300 text-slate-800 text-[11px] font-semibold py-1.5 px-2 rounded-lg transition shadow-xs">
@@ -135,8 +135,8 @@
         </div>
 
         <!-- Global Search & Actions -->
-        <div class="flex items-center gap-2 shrink-0">
-          <div class="relative w-44 sm:w-48 xl:w-60">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <div id="global-search-wrap" class="relative w-44 sm:w-48 xl:w-60">
             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
             <input 
               type="text" 
@@ -169,8 +169,8 @@
       <!-- MAIN SCROLLABLE CONTENT -->
       <main class="flex-1 p-6 space-y-5 max-w-[1440px] w-full mx-auto">
         
-        <!-- HORIZONTAL SEGMENT SELECTOR -->
-        <div class="bg-white p-1.5 rounded-xl border border-[#EAECF0] shadow-xs flex items-center justify-between gap-2 overflow-x-auto">
+        <!-- HORIZONTAL SEGMENT SELECTOR (shown on Dashboard, Vertical, Calls, Auditors, Pipeline) -->
+        <div id="segment-selector-bar" class="bg-white p-1.5 rounded-xl border border-[#EAECF0] shadow-xs flex items-center justify-between gap-2 overflow-x-auto">
           <div class="flex items-center gap-1.5 overflow-x-auto py-0.5" id="segment-pills-container">
             <!-- Dynamically populated -->
           </div>
@@ -180,8 +180,8 @@
           </button>
         </div>
 
-        <!-- FILTER CONTROLS BAR -->
-        <div class="bg-white p-3 rounded-xl border border-[#EAECF0] shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <!-- FILTER CONTROLS BAR (shown on Dashboard, Vertical, Calls, Auditors) -->
+        <div id="dashboard-filter-bar" class="bg-white p-3 rounded-xl border border-[#EAECF0] shadow-xs flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2.5">
             
             <!-- Dynamic Date Presets -->
@@ -871,17 +871,20 @@
           <div id="review-admin-area" class="space-y-5">
             <!-- Header & Setup card (always visible so admin can configure QA mapping & Gmail before/after upload) -->
             <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs space-y-3">
-              <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div>
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="flex-1 min-w-[260px]">
                   <h2 class="text-base font-bold text-slate-900 tracking-tight">Daily Fail Review Emails</h2>
                   <p class="text-[11px] text-slate-500 mt-0.5">Pick a day from your uploaded Auto QA export: each segment's top failing parameters are selected, failed calls are split evenly across its mapped QAs, and you can preview every email before sending.</p>
                 </div>
-                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-2">
                   <button onclick="ReviewMailer.openQaList()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs flex items-center gap-1.5 whitespace-nowrap">
                     <i data-lucide="users" class="w-3.5 h-3.5 text-slate-500"></i><span>QA mapping</span><span id="review-qa-count" class="text-slate-400"></span>
                   </button>
                   <button onclick="ReviewMailer.openTemplateEditor()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs flex items-center gap-1.5 whitespace-nowrap" title="Customize email subject, body paragraphs, table format and signature">
                     <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-slate-500"></i><span>Email format</span>
+                  </button>
+                  <button onclick="ReviewMailer.openLog()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-xs flex items-center gap-1.5 whitespace-nowrap" title="View recent review emails sent from this server">
+                    <i data-lucide="history" class="w-3.5 h-3.5 text-slate-500"></i><span>Send log</span>
                   </button>
                   <button onclick="DumpAnalyzer.pickFile()" class="px-3.5 py-1.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 whitespace-nowrap">
                     <i data-lucide="upload" class="w-3.5 h-3.5"></i><span>Upload Export</span>
@@ -1360,7 +1363,8 @@
           <p id="draft-modal-meta" class="text-[11px] text-slate-600 mt-1 break-words"></p>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <button id="draft-modal-edit-toggle" onclick="ReviewMailer.toggleDraftEdit()" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold">Edit this draft</button>
+          <button onclick="ReviewMailer.openTemplateEditor(ReviewMailer._state.activeDraftCode)" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold">Edit format</button>
+          <button id="draft-modal-edit-toggle" onclick="ReviewMailer.toggleDraftEdit()" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold">Quick draft tweak</button>
           <button onclick="ReviewMailer.closeDraft()" class="text-slate-400 hover:text-slate-700 text-xl leading-none px-1" aria-label="Close">×</button>
         </div>
       </div>
@@ -1383,12 +1387,23 @@
     <div class="w-full max-w-3xl max-h-[92vh] flex flex-col bg-white rounded-2xl border border-[#EAECF0] shadow-xl overflow-hidden">
       <div class="flex items-start justify-between gap-4 px-5 py-4 border-b border-[#EAECF0] bg-slate-50/70">
         <div>
-          <h3 class="text-sm font-bold text-slate-900">Customize Email Format</h3>
-          <p class="text-[11px] text-slate-500 mt-0.5">Edit the reusable subject, message text, table layout, and signature used for Daily Fail Review emails. Placeholders like <code class="bg-slate-100 px-1 rounded">{{segment}}</code>, <code class="bg-slate-100 px-1 rounded">{{date}}</code>, <code class="bg-slate-100 px-1 rounded">{{calls}}</code>, <code class="bg-slate-100 px-1 rounded">{{due_by}}</code>, <code class="bg-slate-100 px-1 rounded">{{top_count}}</code> fill automatically.</p>
+          <h3 class="text-sm font-bold text-slate-900">Email Format</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Choose <strong>All segments</strong> to update every segment at once, or pick one segment to customize just that segment. Click any variable below to insert it at the cursor.</p>
         </div>
         <button onclick="ReviewMailer.closeTemplateEditor()" class="text-slate-400 hover:text-slate-700 text-xl leading-none px-1" aria-label="Close">×</button>
       </div>
       <div class="p-5 overflow-y-auto flex-1 space-y-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-[#EAECF0] rounded-xl p-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <label for="tpl-scope" class="text-[11px] font-bold text-slate-700 whitespace-nowrap">Apply format to:</label>
+            <select id="tpl-scope" onchange="ReviewMailer.onTemplateScopeChange(this.value)" class="px-2.5 py-1.5 border border-[#EAECF0] rounded-lg bg-white text-xs font-semibold text-slate-900"></select>
+          </div>
+          <span id="tpl-scope-badge" class="text-[11px] font-semibold text-slate-600"></span>
+        </div>
+        <div class="bg-indigo-50/50 border border-indigo-100 rounded-xl p-3 space-y-1.5">
+          <div class="text-[11px] font-bold text-slate-700">Available variables <span class="font-normal text-slate-500">(click any chip to insert into the active field)</span></div>
+          <div id="tpl-vars-bar" class="flex flex-wrap gap-1.5"></div>
+        </div>
         <div>
           <label for="tpl-subject" class="block text-[11px] font-bold text-slate-700 mb-1">Subject template</label>
           <input id="tpl-subject" type="text" maxlength="240" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">
@@ -1454,6 +1469,35 @@
           <button onclick="ReviewMailer.closeTemplateEditor()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold">Cancel</button>
           <button onclick="ReviewMailer.saveTemplateEditor()" class="px-4 py-1.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold">Save format</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Review send log modal (admins) -->
+  <div id="review-log-modal" class="hidden fixed inset-0 z-[97] bg-slate-900/50 flex items-center justify-center p-4">
+    <div class="w-full max-w-4xl max-h-[90vh] flex flex-col bg-white rounded-2xl border border-[#EAECF0] shadow-xl overflow-hidden">
+      <div class="flex items-start justify-between gap-4 px-5 py-4 border-b border-[#EAECF0] bg-slate-50/70">
+        <div>
+          <h3 class="text-sm font-bold text-slate-900">Review Email Send Log</h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Recent Daily Fail Review email attempts recorded by this server (last 200 entries).</p>
+        </div>
+        <button onclick="ReviewMailer.closeLog()" class="text-slate-400 hover:text-slate-700 text-xl leading-none px-1" aria-label="Close">×</button>
+      </div>
+      <div class="px-5 py-3 border-b border-[#EAECF0] flex flex-wrap items-center justify-between gap-2 bg-white">
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="review-log-status" onchange="ReviewMailer.renderLog()" class="px-2.5 py-1.5 border border-[#EAECF0] rounded-lg text-xs bg-white">
+            <option value="">All statuses</option>
+            <option value="sent">Sent only</option>
+            <option value="failed">Failed only</option>
+          </select>
+          <input id="review-log-search" type="text" placeholder="Filter by segment, date, or recipient..." oninput="ReviewMailer.renderLog()" class="w-64 max-w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg text-xs">
+        </div>
+        <button onclick="ReviewMailer.loadLog()" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Refresh</button>
+      </div>
+      <div id="review-log-body" class="p-4 overflow-y-auto flex-1"></div>
+      <div class="flex items-center justify-between gap-3 px-5 py-3 border-t border-[#EAECF0] bg-slate-50/70">
+        <span id="review-log-count" class="text-[11px] text-slate-500"></span>
+        <button onclick="ReviewMailer.closeLog()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold">Close</button>
       </div>
     </div>
   </div>

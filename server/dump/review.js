@@ -222,13 +222,55 @@ function validateEmailTemplate(input) {
   };
 }
 
-function getEmailTemplate() {
-  const saved = store.readJson(TEMPLATE_FILE, null);
-  if (saved && typeof saved === "object") return validateEmailTemplate(saved);
-  if (process.env.REVIEW_EMAIL_TEMPLATE) {
-    try { return validateEmailTemplate(JSON.parse(process.env.REVIEW_EMAIL_TEMPLATE)); } catch { /* ignore invalid env */ }
+const TEMPLATE_VARIABLES = [
+  { key: "segment", label: "{{segment}}", desc: "Readable segment name (e.g. O3 Male)" },
+  { key: "segment_code", label: "{{segment_code}}", desc: "Raw group_code (e.g. O3_MALE_PROBEG)" },
+  { key: "date", label: "{{date}}", desc: "Formatted day (e.g. 1 December 2026)" },
+  { key: "iso_date", label: "{{iso_date}}", desc: "ISO day (e.g. 2026-12-01)" },
+  { key: "calls", label: "{{calls}}", desc: "Number of failed calls" },
+  { key: "calls_word", label: "{{calls_word}}", desc: "\"call\" or \"calls\"" },
+  { key: "top_count", label: "{{top_count}}", desc: "Number of top parameters" },
+  { key: "top_parameters", label: "{{top_parameters}}", desc: "Top failing parameters with Fail %" },
+  { key: "qa_split", label: "{{qa_split}}", desc: "Calls per QA split" },
+  { key: "due_by", label: "{{due_by}}", desc: "Review due-by text" },
+  { key: "sender", label: "{{sender}}", desc: "Sender name" }
+];
+
+function templateKey(seg) {
+  const s = String(seg || "").trim();
+  if (!s || s.toLowerCase() === "all" || s === "__all__") return "all";
+  return norm(segmentLabel(s)) || norm(s);
+}
+
+function normalizeTemplateBundle(raw) {
+  if (!raw || typeof raw !== "object") return { default: { ...DEFAULT_EMAIL_TEMPLATE }, bySegment: {} };
+  if ("default" in raw || "bySegment" in raw) {
+    const bySeg = {};
+    if (raw.bySegment && typeof raw.bySegment === "object") {
+      for (const [k, v] of Object.entries(raw.bySegment)) {
+        const nk = templateKey(k);
+        if (nk && nk !== "all" && v && typeof v === "object") bySeg[nk] = validateEmailTemplate(v);
+      }
+    }
+    return { default: validateEmailTemplate(raw.default), bySegment: bySeg };
   }
-  return { ...DEFAULT_EMAIL_TEMPLATE };
+  return { default: validateEmailTemplate(raw), bySegment: {} };
+}
+
+function getTemplateBundle() {
+  const saved = store.readJson(TEMPLATE_FILE, null);
+  if (saved && typeof saved === "object") return normalizeTemplateBundle(saved);
+  if (process.env.REVIEW_EMAIL_TEMPLATE) {
+    try { return normalizeTemplateBundle(JSON.parse(process.env.REVIEW_EMAIL_TEMPLATE)); } catch { /* ignore invalid env */ }
+  }
+  return { default: { ...DEFAULT_EMAIL_TEMPLATE }, bySegment: {} };
+}
+
+function getEmailTemplate(segment = "") {
+  const b = getTemplateBundle();
+  const k = templateKey(segment);
+  if (k && k !== "all" && b.bySegment[k]) return b.bySegment[k];
+  return b.default;
 }
 
 function templateSource() {
@@ -238,13 +280,28 @@ function templateSource() {
 }
 
 function saveEmailTemplate(input) {
-  if (input && input.reset) {
-    store.remove(TEMPLATE_FILE);
-    return { ...DEFAULT_EMAIL_TEMPLATE };
+  const b = input && typeof input === "object" ? input : {};
+  const scope = templateKey(b.scope);
+  if (b.reset) {
+    if (scope === "all") {
+      store.remove(TEMPLATE_FILE);
+      return getTemplateBundle();
+    }
+    const bundle = getTemplateBundle();
+    delete bundle.bySegment[scope];
+    store.writeJson(TEMPLATE_FILE, bundle);
+    return bundle;
   }
-  const clean = validateEmailTemplate(input);
-  store.writeJson(TEMPLATE_FILE, clean);
-  return clean;
+  const clean = validateEmailTemplate(b.template || b);
+  if (scope === "all") {
+    const next = { default: clean, bySegment: {} };
+    store.writeJson(TEMPLATE_FILE, next);
+    return next;
+  }
+  const bundle = getTemplateBundle();
+  bundle.bySegment[scope] = clean;
+  store.writeJson(TEMPLATE_FILE, bundle);
+  return bundle;
 }
 
 function fillPlaceholders(tpl, vars) {
@@ -401,6 +458,6 @@ function alreadySent(segmentCode, date) {
 }
 
 module.exports = {
-  DEFAULT_EMAIL_TEMPLATE, getEmailTemplate, templateSource, validateEmailTemplate, saveEmailTemplate,
+  DEFAULT_EMAIL_TEMPLATE, TEMPLATE_VARIABLES, templateKey, getTemplateBundle, getEmailTemplate, templateSource, validateEmailTemplate, saveEmailTemplate,
   groupRows, perCallRows, parseRecipientLines, recipientsSource, segmentLabel, getRecipients, saveRecipients, validateRecipients, availableDays, availableSegments, computeReview, draftEmail, readLog, appendLog, alreadySent, prettyDate
 };

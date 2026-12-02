@@ -19,6 +19,7 @@ const engine = require("./engine");
 const review = require("./review");
 const mailer = require("../mailer");
 const gmailOAuth = require("../gmailOAuth");
+const appStore = require("../store");
 
 // Render free plan runs with a 260 MB heap. Peak heap while analysing is about 3 MB per MB of file
 // for the Auto QA export, 9 MB for short-cell files and 12 MB for JSON-output files, so uploads are
@@ -220,11 +221,15 @@ function addReviewRoutes(router, { requireAdmin }) {
       const segment = b.segment ? String(b.segment).slice(0, 120) : "";
       const result = review.computeReview(e.analysis, { date: String(b.date || ""), topN: b.topN, minEvaluated: b.minEvaluated, segment });
       const senderName = (process.env.MAIL_SIGNATURE || process.env.MAIL_FROM_NAME || "").trim();
-      const tpl = b.template ? review.validateEmailTemplate(b.template) : review.getEmailTemplate();
-      const drafted = result.emails.map(m => ({ ...m, ...review.draftEmail(m, { senderName, dueBy, template: tpl }), sent: false }));
+      const explicitTpl = b.template ? review.validateEmailTemplate(b.template) : null;
+      const bundle = review.getTemplateBundle();
+      const drafted = result.emails.map(m => {
+        const segTpl = explicitTpl || review.getEmailTemplate(m.segmentCode || m.segment);
+        return { ...m, ...review.draftEmail(m, { senderName, dueBy, template: segTpl }), sent: false };
+      });
       sweepPreviews();
       const previewId = crypto.randomBytes(12).toString("base64url");
-      previews.set(previewId, { owner: ownerOf(req), emails: drafted, date: result.date, senderName, dueBy, template: tpl, createdAt: Date.now() });
+      previews.set(previewId, { owner: ownerOf(req), emails: drafted, date: result.date, senderName, dueBy, template: explicitTpl || bundle.default, explicitTemplate: Boolean(explicitTpl), createdAt: Date.now() });
       const already = result.segments.map(sg => ({ segment: sg.label, code: sg.code, sends: review.alreadySent(sg.code, result.date).length }));
       timing(res, { review: Number(process.hrtime.bigint() - t0) / 1e6 });
       res.json({
@@ -236,8 +241,10 @@ function addReviewRoutes(router, { requireAdmin }) {
         segments: result.segments,
         warnings: result.warnings,
         alreadySent: already.filter(a => a.sends > 0),
-        template: tpl,
+        template: explicitTpl || bundle.default,
+        templateBundle: bundle,
         templateSource: review.templateSource(),
+        persistent: appStore.PERSISTENT,
         mail: mailer.status(),
         emails: drafted.map(toPreviewEmail)
       });
@@ -252,7 +259,7 @@ const escPage = v => String(v === undefined || v === null ? "" : v).replace(/[&<
 function createReviewRouter({ requireAdmin }) {
   const router = express.Router();
 
-  router.get("/mail-status", requireAdmin, (req, res) => res.json({ ...mailer.status(), redirectUri: gmailOAuth.redirectUri(req) }));
+  router.get("/mail-status", requireAdmin, (req, res) => res.json({ ...mailer.status(), redirectUri: gmailOAuth.redirectUri(req), persistent: appStore.PERSISTENT, persistenceMode: appStore.persistenceMode() }));
 
   // Gmail sign-in (OAuth). Start needs an admin session; the callback comes back from Google as a
   // cross-site navigation (the SameSite=Strict session cookie is not sent), so it is authorised by
@@ -274,23 +281,42 @@ function createReviewRouter({ requireAdmin }) {
   });
   router.post("/oauth/disconnect", requireAdmin, (req, res) => { gmailOAuth.disconnect(); res.json(mailer.status()); });
 
-  router.get("/recipients", requireAdmin, (req, res) => res.json({ recipients: review.getRecipients(), source: review.recipientsSource() }));
+  router.get("/recipients", requireAdmin, (req, res) => res.json({ recipients: review.getRecipients(), source: review.recipientsSource(), persistent: appStore.PERSISTENT, persistenceMode: appStore.persistenceMode() }));
   router.post("/recipients", requireAdmin, (req, res) => {
     try {
-      res.json({ recipients: review.saveRecipients((req.body || {}).recipients, mailer.EMAIL_RE), source: review.recipientsSource() });
+      res.json({ recipients: review.saveRecipients((req.body || {}).recipients, mailer.EMAIL_RE), source: review.recipientsSource(), persistent: appStore.PERSISTENT, persistenceMode: appStore.persistenceMode() });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
   });
 
   router.get("/template", requireAdmin, (req, res) => {
-    res.json({ template: review.getEmailTemplate(), defaults: review.DEFAULT_EMAIL_TEMPLATE, source: review.templateSource() });
+    const bundle = review.getTemplateBundle();
+    const scope = String(req.query.scope || "all");
+    res.json({
+      template: review.getEmailTemplate(scope),
+      bundle,
+      defaults: review.DEFAULT_EMAIL_TEMPLATE,
+      variables: review.TEMPLATE_VARIABLES,
+      source: review.templateSource(),
+      persistent: appStore.PERSISTENT,
+      persistenceMode: appStore.persistenceMode()
+    });
   });
   router.post("/template", requireAdmin, (req, res) => {
     try {
       const b = req.body || {};
-      const template = review.saveEmailTemplate(b.reset ? { reset: true } : (b.template || b));
-      res.json({ template, defaults: review.DEFAULT_EMAIL_TEMPLATE, source: review.templateSource() });
+      const scope = b.scope ? String(b.scope) : "all";
+      const bundle = review.saveEmailTemplate(b.reset ? { scope, reset: true } : { scope, template: b.template || b });
+      res.json({
+        template: review.getEmailTemplate(scope),
+        bundle,
+        defaults: review.DEFAULT_EMAIL_TEMPLATE,
+        variables: review.TEMPLATE_VARIABLES,
+        source: review.templateSource(),
+        persistent: appStore.PERSISTENT,
+        persistenceMode: appStore.persistenceMode()
+      });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
@@ -316,7 +342,8 @@ function createReviewRouter({ requireAdmin }) {
       showQaSplit: b.showQaSplit,
       tableMode: b.tableMode
     };
-    const rendered = review.draftEmail(m, { senderName: p.senderName || "", dueBy: p.dueBy || "end of day tomorrow", template: p.template, custom });
+    const tplForEmail = p.explicitTemplate ? p.template : review.getEmailTemplate(m.segmentCode || m.segment);
+    const rendered = review.draftEmail(m, { senderName: p.senderName || "", dueBy: p.dueBy || "end of day tomorrow", template: tplForEmail, custom });
     p.emails[idx] = { ...m, ...rendered, custom };
     res.json({ email: toPreviewEmail(p.emails[idx]) });
   });
@@ -367,7 +394,6 @@ function createReviewRouter({ requireAdmin }) {
         }
       }
       await Promise.all(Array.from({ length: Math.min(4, targets.length) }, worker));
-      if (requested && p.emails.every(m => m.sent)) previews.delete(String(previewId));
       const by = req.session ? req.session.r : "unknown";
       review.appendLog(results.map((r, i) => ({ at: new Date().toISOString(), by, date: p.date, segment: r.segment, segmentCode: targets[i].segmentCode, to: r.to, calls: r.calls, status: r.status, error: r.error || null, messageId: r.messageId || null })));
       const sent = results.filter(r => r.status === "sent").length;
