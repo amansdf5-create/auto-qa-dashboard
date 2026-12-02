@@ -441,18 +441,23 @@
         <!-- VIEW 2: FULL VERTICAL ACCURACY VIEW -->
         <!-- ================================================================= -->
         <div id="view-vertical" class="hidden space-y-5">
-          <div class="bg-white p-5 rounded-2xl border border-[#EAECF0] shadow-xs">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-4 border-b border-[#EAECF0]">
+          <div class="bg-white rounded-2xl border border-[#EAECF0] shadow-xs overflow-hidden">
+            <div class="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#EAECF0]">
               <div>
                 <h2 class="text-base font-bold text-slate-900 tracking-tight">Vertical Accuracy Matrix</h2>
-                <p class="text-[11px] text-slate-400 font-medium">Sorted by Recall & Specificity with full confusion counts and diagnostics</p>
+                <p id="vertical-param-count" class="text-[11px] text-slate-500 font-medium">Sorted by Recall &amp; Specificity with full confusion counts and diagnostics</p>
               </div>
 
-              <!-- Sort & Filter Controls -->
-              <div class="flex flex-wrap items-center gap-2.5">
+              <!-- Sort, Filter & View Mode Controls -->
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="inline-flex rounded-lg border border-[#EAECF0] bg-slate-50 p-0.5 text-[11px] font-semibold">
+                  <button id="vertical-mode-table" onclick="setVerticalViewMode('table')" class="px-2.5 py-1 rounded-md bg-white text-[#0F172A] shadow-xs font-bold">Table</button>
+                  <button id="vertical-mode-cards" onclick="setVerticalViewMode('cards')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">Cards</button>
+                </div>
+
                 <div class="flex items-center gap-1.5 text-xs text-slate-600">
                   <span class="text-[11px] font-medium text-slate-400">Sort by:</span>
-                  <select id="vertical-sort" onchange="renderVerticalAccuracy()" class="bg-slate-50 border border-[#EAECF0] text-slate-800 text-[11px] font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
+                  <select id="vertical-sort" onchange="onVerticalSortDropdown()" class="bg-slate-50 border border-[#EAECF0] text-slate-800 text-[11px] font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#0F172A]">
                     <option value="balanced" selected>Lowest Recall & Specificity (Needs Attention)</option>
                     <option value="lowest_recall">Lowest Recall First</option>
                     <option value="lowest_specificity">Lowest Specificity First</option>
@@ -483,10 +488,18 @@
               </div>
             </div>
 
-            <!-- Full Vertical Cards Container -->
-            <div id="vertical-full-container" class="space-y-3">
-              <!-- Dynamically populated -->
+            <!-- Clean Tabular View (Default) -->
+            <div id="vertical-table-wrap" class="overflow-x-auto">
+              <table class="w-full text-left">
+                <thead><tr id="vertical-table-head" class="bg-slate-50/80 border-b border-[#EAECF0] text-[11px] font-bold text-slate-700"></tr></thead>
+                <tbody id="vertical-table-body"></tbody>
+              </table>
             </div>
+
+            <!-- Legacy Card View (Optional toggle) -->
+            <div id="vertical-full-container" class="hidden p-4 space-y-3"></div>
+
+            <p id="vertical-table-legend" class="px-4 py-2 text-[10px] text-slate-500 border-t border-[#EAECF0]">Click any column header to sort. Split bar: <span class="text-emerald-700 font-semibold">True Match (TP + TF)</span> · <span class="text-amber-700 font-semibold">False Fail (FF)</span> · <span class="text-rose-700 font-semibold">False Pass (FP)</span> · <span class="text-slate-600 font-semibold">N/A (T.NA + F.NA)</span>. Click Mismatches to inspect calls in Call Explorer.</p>
           </div>
         </div>
 
