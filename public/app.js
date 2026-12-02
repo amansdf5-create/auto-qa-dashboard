@@ -33,7 +33,9 @@ let state = {
     searchQuery: ""
   },
   lastSyncedAt: null,
-  isAutoSyncing: false
+  isAutoSyncing: false,
+  verticalViewMode: "table",
+  verticalColSort: { key: null, dir: 1 }
 };
 
 
@@ -1001,7 +1003,21 @@ function renderVerticalAccuracy() {
   const sortSelect = document.getElementById("vertical-sort");
   const sortBy = sortSelect ? sortSelect.value : "balanced";
 
-  if (sortBy === "balanced") {
+  params = params.map(p => {
+    const isZeroEval = p.totalEvaluated === 0;
+    const balanced = isZeroEval ? null : getBalancedScore(p);
+    const totalAudits = p.truePass + p.trueFail + p.falseFail + p.falsePass + p.trueNA + p.falseNA;
+    return { ...p, totalAudits, balanced };
+  });
+
+  if (state.verticalColSort && state.verticalColSort.key) {
+    const { key, dir } = state.verticalColSort;
+    params.sort((a, b) => {
+      const x = a[key], y = b[key];
+      if (typeof x === "string") return dir * x.localeCompare(y);
+      return dir * ((x === null || x === undefined ? -1 : x) - (y === null || y === undefined ? -1 : y));
+    });
+  } else if (sortBy === "balanced") {
     params.sort((a, b) => getBalancedScore(a) - getBalancedScore(b));
   } else if (sortBy === "lowest_recall") {
     params.sort((a, b) => (a.recall !== null ? a.recall : 100) - (b.recall !== null ? b.recall : 100));
@@ -1023,8 +1039,21 @@ function renderVerticalAccuracy() {
     params.sort((a, b) => getBalancedScore(a) - getBalancedScore(b));
   }
 
+  const countEl = document.getElementById("vertical-param-count");
+  if (countEl) countEl.innerText = `${params.length} of ${state.data.verticalAccuracy.length} parameters · Sorted by ${state.verticalColSort && state.verticalColSort.key ? state.verticalColSort.key : (sortSelect ? sortSelect.options[sortSelect.selectedIndex].text : "Recall & Specificity")}`;
+
+  const tableWrap = document.getElementById("vertical-table-wrap");
   const fullContainer = document.getElementById("vertical-full-container");
-  if (fullContainer) {
+  const legend = document.getElementById("vertical-table-legend");
+  const isTable = state.verticalViewMode !== "cards";
+
+  if (tableWrap) tableWrap.classList.toggle("hidden", !isTable);
+  if (legend) legend.classList.toggle("hidden", !isTable);
+  if (fullContainer) fullContainer.classList.toggle("hidden", isTable);
+
+  if (isTable) {
+    renderVerticalAccuracyTable(params);
+  } else if (fullContainer) {
     fullContainer.innerHTML = params.map((p, idx) => renderVerticalParamCard(p, idx + 1)).join("");
   }
 
@@ -1039,6 +1068,104 @@ function renderVerticalAccuracy() {
   }
 
   if (window.lucide) window.lucide.createIcons();
+}
+
+const VERTICAL_TABLE_COLS = [
+  ["name", "Parameter", "left"],
+  ["truePass", "TP", "right"],
+  ["trueFail", "TF", "right"],
+  ["falseFail", "FF", "right"],
+  ["falsePass", "FP", "right"],
+  ["trueNA", "T.NA", "right"],
+  ["falseNA", "F.NA", "right"],
+  ["totalAudits", "Total", "right"],
+  ["recall", "Recall", "right"],
+  ["specificity", "Spec", "right"],
+  ["accuracy", "Accuracy", "right"],
+  ["nacc", "NA Acc", "right"],
+  ["balanced", "Balanced", "right"],
+  ["disagreements", "Mismatches", "right"]
+];
+
+function setVerticalViewMode(mode) {
+  state.verticalViewMode = mode === "cards" ? "cards" : "table";
+  const btnT = document.getElementById("vertical-mode-table");
+  const btnC = document.getElementById("vertical-mode-cards");
+  const isT = state.verticalViewMode === "table";
+  if (btnT) btnT.className = isT ? "px-2.5 py-1 rounded-md bg-white text-[#0F172A] shadow-xs font-bold" : "px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900";
+  if (btnC) btnC.className = !isT ? "px-2.5 py-1 rounded-md bg-white text-[#0F172A] shadow-xs font-bold" : "px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900";
+  renderVerticalAccuracy();
+}
+
+function onVerticalSortDropdown() {
+  state.verticalColSort = { key: null, dir: 1 };
+  renderVerticalAccuracy();
+}
+
+function sortVerticalCol(key) {
+  const cur = state.verticalColSort || { key: null, dir: 1 };
+  state.verticalColSort = cur.key === key ? { key, dir: -cur.dir } : { key, dir: key === "name" ? 1 : -1 };
+  renderVerticalAccuracy();
+}
+
+function renderVerticalAccuracyTable(params) {
+  const head = document.getElementById("vertical-table-head");
+  const body = document.getElementById("vertical-table-body");
+  if (!head || !body) return;
+
+  const activeSort = state.verticalColSort || {};
+  head.innerHTML = VERTICAL_TABLE_COLS.map(([k, label, align]) => {
+    const active = activeSort.key === k;
+    return `<th class="py-2.5 px-2.5 text-${align} whitespace-nowrap cursor-pointer select-none hover:text-slate-900" onclick="sortVerticalCol('${k}')">${esc(label)}${active ? (activeSort.dir < 0 ? " ↓" : " ↑") : ""}</th>`;
+  }).join("") + `<th class="py-2.5 px-2.5 text-left min-w-[140px]">Split</th>`;
+
+  const fmtPct = v => (v === null || v === undefined ? "-" : `${Number(v).toFixed(1)}%`);
+  const fmtInt = v => Number(v || 0).toLocaleString("en-IN");
+
+  body.innerHTML = params.map(p => {
+    const isZeroEval = p.totalEvaluated === 0;
+    const total = p.totalAudits || 1;
+    const w = v => `${((v / total) * 100).toFixed(2)}%`;
+    const bal = p.balanced === null ? 100 : p.balanced;
+    const statusTone = isZeroEval ? "bg-slate-100 text-slate-500" : bal >= 85 ? "bg-emerald-50 text-emerald-700" : bal >= 70 ? "bg-amber-50 text-amber-700" : "bg-rose-50 text-rose-700";
+    const statusText = isZeroEval ? "All N/A" : bal >= 85 ? "Aligned" : bal >= 70 ? "Moderate" : "Needs Review";
+    const recallTone = p.recall === null ? "text-slate-400" : p.recall >= 90 ? "text-emerald-700" : p.recall >= 75 ? "text-amber-700" : "text-rose-700";
+    const specTone = p.specificity === null ? "text-slate-400" : p.specificity >= 80 ? "text-emerald-700" : p.specificity >= 65 ? "text-amber-700" : "text-rose-700";
+
+    return `
+      <tr class="border-b border-slate-100 hover:bg-slate-50/60 transition">
+        <td class="py-2 px-2.5 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-semibold text-slate-900">${esc(p.name)}</span>
+            <span class="px-1.5 py-0.5 rounded text-[9.5px] font-bold ${statusTone} whitespace-nowrap">${esc(statusText)}</span>
+            ${p.transcriptErrors > 0 ? `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-purple-50 text-purple-700 whitespace-nowrap">${p.transcriptErrors} err</span>` : ""}
+          </div>
+        </td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums text-emerald-700 font-semibold">${fmtInt(p.truePass)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums text-teal-700 font-semibold">${fmtInt(p.trueFail)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums ${p.falseFail ? "text-amber-700 font-semibold" : "text-slate-500"}">${fmtInt(p.falseFail)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums ${p.falsePass ? "text-rose-700 font-semibold" : "text-slate-500"}">${fmtInt(p.falsePass)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums text-slate-600">${fmtInt(p.trueNA)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums text-slate-500">${fmtInt(p.falseNA)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums font-semibold text-slate-800">${fmtInt(p.totalAudits)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums font-semibold ${recallTone}">${fmtPct(p.recall)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums font-semibold ${specTone}">${fmtPct(p.specificity)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums font-semibold text-slate-900">${isZeroEval ? "-" : fmtPct(p.accuracy)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums text-slate-600">${fmtPct(p.nacc)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums font-semibold text-slate-900">${fmtPct(p.balanced)}</td>
+        <td class="py-2 px-2.5 text-right text-[11px] tabular-nums">
+          <button onclick="filterByParameter(${jsArg(p.name)})" class="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50 font-semibold text-slate-700 whitespace-nowrap" title="Inspect calls with mismatches on ${esc(p.name)}">${fmtInt(p.disagreements)} →</button>
+        </td>
+        <td class="py-2 px-2.5">
+          <div class="flex h-2 w-full rounded-full overflow-hidden bg-slate-100" title="TP ${p.truePass} | TF ${p.trueFail} | FF ${p.falseFail} | FP ${p.falsePass} | T.NA ${p.trueNA} | F.NA ${p.falseNA}">
+            <div class="bg-emerald-500" style="width:${w(p.truePass + p.trueFail)}"></div>
+            <div class="bg-amber-400" style="width:${w(p.falseFail)}"></div>
+            <div class="bg-rose-500" style="width:${w(p.falsePass)}"></div>
+            <div class="bg-slate-300" style="width:${w(p.trueNA + p.falseNA)}"></div>
+          </div>
+        </td>
+      </tr>`;
+  }).join("") || `<tr><td colspan="${VERTICAL_TABLE_COLS.length + 1}" class="py-6 text-center text-xs text-slate-500">No parameters match</td></tr>`;
 }
 
 // Render individual vertical parameter card (Prioritizing Recall & Specificity)
