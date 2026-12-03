@@ -28,10 +28,8 @@
     role: null,
     segments: [],
     segmentId: store.get("segment", ""),
-    period: "all",
-    fromDate: "",
-    toDate: "",
-    showDates: false,
+    period: "all",           // "all", a month "YYYY-MM", or "custom" (from / to below)
+    F: { from: "", to: "", auditor: "", param: "", excludeErrors: true, includeNA: false, onlyMismatch: false },
     tab: "overview",
     page: null,              // a Tools page shown on top of the Tools tab
     accView: "parameters",
@@ -149,113 +147,111 @@
       S.full[id] = await res.json();
     }
     const months = S.full[id].availableMonths || [];
-    if (S.period !== "all" && S.period !== "custom" && !months.some(m => m.key === S.period)) S.period = "all";
-    const dated = (S.full[id].calls || []).map(c => c[1]).filter(Boolean).sort();
-    for (const inp of [$("mob-from"), $("mob-to")]) {
-      inp.min = dated[0] || "";
-      inp.max = dated[dated.length - 1] || "";
-    }
+    if (/^\d{4}-\d{2}$/.test(S.period) && !months.some(m => m.key === S.period)) S.period = "all";
+    if (S.F.auditor && !(S.full[id].auditors || []).includes(S.F.auditor)) S.F.auditor = "";
+    if (S.F.param && !(S.full[id].parameters || []).some(p => p.name === S.F.param)) S.F.param = "";
     S.callLimit = 40;
     renderPeriods();
-    syncPeriodsBar();
     recompute();
     if (S.tab === "accuracy" && S.accView === "pipeline") loadPipeline();
   }
 
   const weekOf = day => (day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : 3);
-  const hasCustomDates = () => Boolean(S.fromDate || S.toDate);
-  function customRangeText() {
-    if (S.fromDate && S.toDate && S.fromDate === S.toDate) return prettyDate(S.fromDate);
-    if (S.fromDate && S.toDate) return `${prettyDate(S.fromDate)} - ${prettyDate(S.toDate)}`;
-    if (S.fromDate) return `from ${prettyDate(S.fromDate)}`;
-    if (S.toDate) return `up to ${prettyDate(S.toDate)}`;
-    return "";
+  const monthEnd = ym => { const [y, m] = ym.split("-").map(Number); return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`; };
+
+  // Date window for a period: a month, a custom range, or everything
+  function windowFor(period) {
+    if (period === "all") return { from: "", to: "" };
+    if (period === "custom") return { from: S.F.from, to: S.F.to };
+    return { from: `${period}-01`, to: monthEnd(period) };
   }
 
-  function compute(full, period, fromDate = "", toDate = "") {
+  // Same filters and rules as the dashboard (app.js computeView):
+  // date range, auditor, calls with mismatches only, calls where one parameter differs,
+  // transcript errors excluded per verdict, NA counted in agreement only when Include NA is on.
+  function compute(full, period) {
+    const F = S.F;
+    const { from, to } = windowFor(period);
     const params = full.parameters || [];
-    const P = params.map(p => ({ name: p.name, tp: 0, tf: 0, ff: 0, fp: 0, tna: 0, fna: 0 }));
-    const A = new Map();       // auditor -> counts
-    const buckets = new Map(); // day, week, or month -> counts
-    const custom = Boolean(fromDate || toDate);
-
-    // Filter matching calls first so custom date range can choose daily vs monthly trend cleanly
-    const matched = [];
-    const distinctDays = new Set();
-    for (const c of full.calls || []) {
-      const date = c[1];
-      if (custom) {
-        if (fromDate && (!date || date < fromDate)) continue;
-        if (toDate && (!date || date > toDate)) continue;
-      } else if (period !== "all" && (!date || date.slice(0, 7) !== period)) {
-        continue;
-      }
-      matched.push(c);
-      if (date) distinctDays.add(date);
-    }
-    const barMode = custom ? (distinctDays.size <= 14 ? "day" : "month") : (period === "all" ? "month" : "week");
-
+    const paramIdx = F.param ? params.findIndex(p => p.name === F.param) : -1;
+    const P = params.map(p => ({ name: p.name, tp: 0, tf: 0, ff: 0, fp: 0, tna: 0, fna: 0, errors: 0 }));
+    const A = new Map();
+    const buckets = new Map();
+    const calls = [];
+    // Weeks when the window sits inside one month, months otherwise
+    const byWeek = Boolean(from && to && from.slice(0, 7) === to.slice(0, 7));
     const bump = (key, which) => {
       let b = buckets.get(key);
-      if (!b) { b = { tp: 0, tf: 0, ff: 0, fp: 0, calls: 0 }; buckets.set(key, b); }
+      if (!b) { b = { tp: 0, tf: 0, ff: 0, fp: 0, tna: 0, calls: 0 }; buckets.set(key, b); }
       if (which) b[which]++; else b.calls++;
     };
-    for (const c of matched) {
+    for (const c of full.calls || []) {
       const date = c[1];
-      const bKey = !date ? null : barMode === "day" ? date : barMode === "month" ? date.slice(0, 7) : `w${weekOf(Number(date.slice(8, 10)))}`;
+      if (from || to) {
+        if (!date) continue;
+        if (from && date < from) continue;
+        if (to && date > to) continue;
+      }
+      if (F.auditor && c[2] !== F.auditor) continue;
+      if (F.onlyMismatch && !(c[4] > 0)) continue;
+      if (paramIdx >= 0) { const t = c[6][paramIdx]; if (!t || t[0] === t[1]) continue; }
+      calls.push(c);
+      const bKey = !date ? null : byWeek ? `w${weekOf(Number(date.slice(8, 10)))}` : date.slice(0, 7);
       if (bKey) bump(bKey, null);
       let a = A.get(c[2]);
-      if (!a) { a = { name: c[2], calls: 0, tp: 0, tf: 0, ff: 0, fp: 0, errors: 0 }; A.set(c[2], a); }
+      if (!a) { a = { name: c[2], calls: 0, tp: 0, tf: 0, ff: 0, fp: 0, tna: 0, errors: 0 }; A.set(c[2], a); }
       a.calls++;
       if (c[5] === 1) a.errors++;
       const v = c[6] || [];
       for (let i = 0; i < v.length; i++) {
         const t = v[i];
-        if (!t || t[2] === 1) continue; // transcript error excluded
+        if (!t) continue;
+        if (t[2] === 1) { P[i].errors++; if (F.excludeErrors) continue; }
         const au = t[0], m = t[1], p = P[i];
         let k = null;
         if (au === 1 && m === 1) k = "tp";
         else if (au === 2 && m === 2) k = "tf";
         else if (au === 2 && m === 1) k = "ff";
         else if (au === 1 && m === 2) k = "fp";
-        else if (au === 3 && m === 3) p.tna++;
-        else if ((au === 3 && (m === 1 || m === 2)) || (m === 3 && (au === 1 || au === 2))) p.fna++;
+        else if (au === 3 && m === 3) k = "tna";
+        else if ((au === 3 && (m === 1 || m === 2)) || (m === 3 && (au === 1 || au === 2))) { p.fna++; continue; }
         if (k) { p[k]++; a[k]++; if (bKey) bump(bKey, k); }
       }
     }
-    const T = P.reduce((s, p) => ({ tp: s.tp + p.tp, tf: s.tf + p.tf, ff: s.ff + p.ff, fp: s.fp + p.fp }), { tp: 0, tf: 0, ff: 0, fp: 0 });
+    const na = F.includeNA;
+    const agree = x => pct(x.tp + x.tf + (na ? x.tna : 0), x.tp + x.tf + x.ff + x.fp + (na ? x.tna : 0));
+    const T = P.reduce((s, p) => ({ tp: s.tp + p.tp, tf: s.tf + p.tf, ff: s.ff + p.ff, fp: s.fp + p.fp, tna: s.tna + p.tna }), { tp: 0, tf: 0, ff: 0, fp: 0, tna: 0 });
     for (const p of P) {
       p.recall = pct(p.tp, p.tp + p.ff);
       p.spec = pct(p.tf, p.tf + p.fp);
-      p.acc = pct(p.tp + p.tf, p.tp + p.tf + p.ff + p.fp);
+      p.acc = agree(p);
       p.audits = p.tp + p.tf + p.ff + p.fp + p.tna + p.fna;
     }
-    const auditors = [...A.values()].map(a => ({ ...a, acc: pct(a.tp + a.tf, a.tp + a.tf + a.ff + a.fp), recall: pct(a.tp, a.tp + a.ff), spec: pct(a.tf, a.tf + a.fp), mismatches: a.ff + a.fp }))
-      .sort((x, y) => y.calls - x.calls);
-    const bars = [...buckets.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([key, b]) => ({ key, calls: b.calls, acc: pct(b.tp + b.tf, b.tp + b.tf + b.ff + b.fp) }));
+    const auditors = [...A.values()].map(x => ({ ...x, acc: agree(x), recall: pct(x.tp, x.tp + x.ff), spec: pct(x.tf, x.tf + x.fp), mismatches: x.ff + x.fp })).sort((x, y) => y.calls - x.calls);
+    const bars = [...buckets.entries()].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([key, b]) => ({ key, calls: b.calls, acc: agree(b) }));
     return {
-      calls: matched,
-      barMode,
-      acc: pct(T.tp + T.tf, T.tp + T.tf + T.ff + T.fp),
+      calls, byWeek,
+      acc: agree(T),
       recall: pct(T.tp, T.tp + T.ff),
       spec: pct(T.tf, T.tf + T.fp),
       params: P,
       auditors,
-      bars: barMode === "week" ? [0, 1, 2, 3].map(i => bars.find(b => b.key === `w${i}`) || { key: `w${i}`, calls: 0, acc: null }) : bars.slice(-8)
+      bars: byWeek ? [0, 1, 2, 3].map(i => bars.find(x => x.key === `w${i}`) || { key: `w${i}`, calls: 0, acc: null }) : bars.slice(-8)
     };
   }
 
   function recompute() {
     const full = S.full[S.segmentId];
     if (!full) return;
-    S.view = compute(full, S.period, S.fromDate, S.toDate);
+    S.view = compute(full, S.period);
     S.prev = null;
-    if (!hasCustomDates() && S.period !== "all") {
+    if (/^\d{4}-\d{2}$/.test(S.period)) {
       const months = (full.availableMonths || []).map(m => m.key);
       const i = months.indexOf(S.period);
       if (i > 0) S.prev = { label: labelMonth(months[i - 1]), view: compute(full, months[i - 1]) };
     }
     skeleton(false);
+    renderFilterSummary();
     renderOverview();
     renderParams();
     renderAuditors();
@@ -264,21 +260,97 @@
 
   function skeleton(on) { for (const id of ["hero-acc", "recall-val", "spec-val"]) $(id).classList.toggle("skeleton", on); }
 
+  function activeFilterCount() {
+    const F = S.F;
+    return (S.period === "custom" ? 1 : 0) + (F.auditor ? 1 : 0) + (F.param ? 1 : 0) + (F.excludeErrors ? 0 : 1) + (F.includeNA ? 1 : 0) + (F.onlyMismatch ? 1 : 0);
+  }
+
   function renderPeriods() {
     const months = (S.full[S.segmentId] && S.full[S.segmentId].availableMonths) || [];
-    const customOn = hasCustomDates();
-    const dateBtn = `<button class="period ${customOn ? "active" : ""}" id="btn-dates" data-dates="toggle" aria-expanded="${S.showDates}">${customOn ? `Dates: ${esc(customRangeText())}` : "Dates"}</button>`;
-    const monthBtns = [
-      `<button class="period ${!customOn && S.period === "all" ? "active" : ""}" data-period="all" aria-pressed="${!customOn && S.period === "all"}">All time</button>`,
-      dateBtn,
-      ...months.slice().reverse().map(m => `<button class="period ${!customOn && S.period === m.key ? "active" : ""}" data-period="${esc(m.key)}" aria-pressed="${!customOn && S.period === m.key}">${esc(m.label)}</button>`)
-    ];
-    $("periods").innerHTML = monthBtns.join("");
+    const items = [{ key: "all", label: "All time" }, ...months.slice().reverse().map(m => ({ key: m.key, label: `${m.label} (${fmtInt(m.count)})` }))];
+    const n = activeFilterCount();
+    $("periods").innerHTML = `<button class="period period-filter ${n ? "has-filters" : ""}" data-openfilters="1" aria-label="Filters${n ? `, ${n} on` : ""}">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filters${n ? `<span class="badge">${n}</span>` : ""}</button>` +
+      (S.period === "custom" ? `<button class="period active" data-openfilters="1">${esc(prettyDate(S.F.from) || "Start")} to ${esc(prettyDate(S.F.to) || "today")}</button>` : "") +
+      items.map(p => `<button class="period ${p.key === S.period ? "active" : ""}" data-period="${esc(p.key)}" aria-pressed="${p.key === S.period}">${esc(p.label)}</button>`).join("");
+  }
+
+  function renderFilterSummary() {
+    const F = S.F, parts = [];
+    if (S.period === "custom") parts.push(`${prettyDate(F.from) || "Start"} to ${prettyDate(F.to) || "today"}`);
+    if (F.auditor) parts.push(`Auditor: ${F.auditor}`);
+    if (F.param) parts.push(`Differs on: ${F.param}`);
+    if (F.onlyMismatch) parts.push("Calls with mismatches only");
+    if (!F.excludeErrors) parts.push("Transcript errors included");
+    if (F.includeNA) parts.push("NA counted in agreement");
+    const el = $("filter-summary");
+    el.classList.toggle("hidden", !parts.length || !["overview", "accuracy", "calls"].includes(S.tab) || S.page);
+    el.innerHTML = parts.map(p => `<span class="pill">${esc(p)}</span>`).join("") + (parts.length ? `<button class="link" data-clearfilters="1">Clear all</button>` : "");
+  }
+
+  function filterSheet() {
+    const full = S.full[S.segmentId] || {};
+    const F = S.F;
+    const range = full.segment ? { min: full.segment.minDate || "", max: full.segment.maxDate || "" } : { min: "", max: "" };
+    const sw = (id, label, sub, on) => `<label class="switch-row"><div><b>${label}</b><p class="card-sub">${sub}</p></div><span class="switch"><input type="checkbox" id="${id}" ${on ? "checked" : ""}><span aria-hidden="true"></span></span></label>`;
+    openSheet("Filters", `
+      <p class="section-label" style="margin-left:0">Dates</p>
+      <div class="form-grid">
+        <div><label class="field-label" for="f-from">From</label><input type="date" id="f-from" class="input" value="${esc(S.period === "custom" ? F.from : windowFor(S.period).from)}" min="${esc(range.min)}" max="${esc(range.max)}"></div>
+        <div><label class="field-label" for="f-to">To</label><input type="date" id="f-to" class="input" value="${esc(S.period === "custom" ? F.to : windowFor(S.period).to)}" min="${esc(range.min)}" max="${esc(range.max)}"></div>
+      </div>
+      <div class="form-grid">
+        <div class="span-2"><label class="field-label" for="f-auditor">Auditor</label><select id="f-auditor" class="input"><option value="">All auditors</option>${(full.auditors || []).map(a => `<option value="${esc(a)}" ${a === F.auditor ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
+        <div class="span-2"><label class="field-label" for="f-param">Calls where this parameter differs</label><select id="f-param" class="input"><option value="">Any parameter</option>${(full.parameters || []).map(p => `<option value="${esc(p.name)}" ${p.name === F.param ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
+      </div>
+      <div style="margin-top:8px">
+        ${sw("f-errors", "Exclude transcript errors", "Verdicts flagged as transcript errors are left out of every rate", F.excludeErrors)}
+        ${sw("f-mismatch", "Only calls with mismatches", "Keep calls where Auto QA and the auditor differ on at least one parameter", F.onlyMismatch)}
+        ${sw("f-na", "Count NA in agreement", "Both-NA verdicts count as matches; recall and specificity do not change", F.includeNA)}
+      </div>
+      <div class="sheet-actions">
+        <button class="btn btn-light" data-resetfilters="1">Reset</button>
+        <button class="btn btn-dark" data-applyfilters="1">Apply</button>
+      </div>`);
+  }
+
+  function applyFilters() {
+    const from = $("f-from").value, to = $("f-to").value;
+    const win = windowFor(S.period);
+    // Dates changed by hand become a custom range; otherwise the month chip stays
+    if (from !== win.from || to !== win.to) {
+      if (from && to && from > to) { toast("The From date is after the To date"); return; }
+      S.F.from = from; S.F.to = to;
+      S.period = from || to ? "custom" : "all";
+    }
+    S.F.auditor = $("f-auditor").value;
+    S.F.param = $("f-param").value;
+    S.F.excludeErrors = $("f-errors").checked;
+    S.F.onlyMismatch = $("f-mismatch").checked;
+    S.F.includeNA = $("f-na").checked;
+    closeSheet();
+    S.callLimit = 40;
+    renderPeriods();
+    recompute();
+  }
+
+  function resetFilters() {
+    S.F = { from: "", to: "", auditor: "", param: "", excludeErrors: true, includeNA: false, onlyMismatch: false };
+    S.period = "all";
+    closeSheet();
+    renderPeriods();
+    recompute();
   }
 
   // ---------------------------------------------------------------------------------------------
   // Overview
   // ---------------------------------------------------------------------------------------------
+  function periodText() {
+    if (S.period === "all") return "all time";
+    if (S.period === "custom") return `${prettyDate(S.F.from) || "start"} to ${prettyDate(S.F.to) || "today"}`;
+    return labelMonth(S.period);
+  }
+
   function status(value, target) {
     if (value === null) return { cls: "", pillCls: "pill", text: "" };
     return value >= target ? { cls: "good", pillCls: "pill pill-good", text: "On target" } : { cls: "bad", pillCls: "pill pill-bad", text: `Below ${Math.round(target)}%` };
@@ -287,8 +359,7 @@
   function renderOverview() {
     const v = S.view;
     $("hero-acc").textContent = fmt2(v.acc);
-    const periodLabel = hasCustomDates() ? `, ${customRangeText()}` : (S.period === "all" ? ", all time" : `, ${labelMonth(S.period)}`);
-    $("hero-sub").textContent = `${fmtInt(v.calls.length)} audited calls${periodLabel}`;
+    $("hero-sub").textContent = `${fmtInt(v.calls.length)} audited calls, ${periodText()}`;
     const d = $("hero-delta");
     if (S.prev && S.prev.view.acc !== null && v.acc !== null) {
       const diff = v.acc - S.prev.view.acc;
@@ -301,12 +372,8 @@
       $(pill).className = st.pillCls;
       $(pill).textContent = st.text;
     }
-    $("trend-title").textContent = v.barMode === "day" ? "Daily agreement" : v.barMode === "week" ? "Weekly agreement" : "Monthly agreement";
-    $("trend-sub").textContent = v.barMode === "day"
-      ? (customRangeText() || "Daily breakdown")
-      : v.barMode === "week"
-        ? `${labelMonth(S.period)}, weeks by day of month`
-        : "Last 8 months with audits";
+    $("trend-title").textContent = v.byWeek ? "Weekly agreement" : "Monthly agreement";
+    $("trend-sub").textContent = v.byWeek ? `${periodText()}, weeks by day of month` : `${periodText()}, last 8 months with audits`;
     $("calls-count").textContent = `${fmtInt(v.calls.length)} calls`;
     const vals = v.bars.map(b => b.acc).filter(x => x !== null);
     const lo = vals.length ? Math.max(0, Math.min(...vals) - 8) : 0;
@@ -314,11 +381,7 @@
     const weekLabels = ["1-7", "8-14", "15-21", "22+"];
     $("trend-bars").innerHTML = v.bars.length ? v.bars.map(b => {
       const h = b.acc === null ? 4 : Math.max(6, ((b.acc - lo) / (100 - lo)) * 100);
-      const label = v.barMode === "day"
-        ? prettyDate(b.key).replace(/\s+\d{4}$/, "")
-        : v.barMode === "week"
-          ? weekLabels[Number(b.key.slice(1))]
-          : labelMonth(b.key).split(" ")[0];
+      const label = v.byWeek ? weekLabels[Number(b.key.slice(1))] : labelMonth(b.key).split(" ")[0];
       return `<div class="bar-col"><div class="bar ${b.acc !== null && b.acc === best ? "on" : ""}" style="height:${h.toFixed(1)}%">${b.acc !== null ? `<span class="bar-val">${fmt(b.acc)}</span>` : ""}</div><span class="bar-lab">${esc(label)}</span></div>`;
     }).join("") : `<p class="empty">No dated calls in this period</p>`;
     $("trend-bars").setAttribute("aria-label", v.bars.map(b => `${b.key}: ${fmt(b.acc)}%`).join(", "));
@@ -376,10 +439,11 @@
 
   async function loadPipeline() {
     const id = S.segmentId;
-    const key = `${id}|${(S.full[id] || {}).segment ? S.full[id].segment.totalCalls : ""}`;
+    const months = $("pipe-months").value;
+    const key = `${id}|${months}|${(S.full[id] || {}).segment ? S.full[id].segment.totalCalls : ""}`;
     if (!S.pipe[key]) {
       $("pipe-list").innerHTML = `<li class="empty">Loading the pipeline...</li>`;
-      const r = await apiJson(`/api/pipeline/data?segment=${encodeURIComponent(id)}`);
+      const r = await apiJson(`/api/pipeline/data?segment=${encodeURIComponent(id)}${months ? `&months=${months}` : ""}`);
       if (!r.ok) { $("pipe-list").innerHTML = `<li class="empty">${esc(r.body.error || "Could not load the pipeline")}</li>`; return; }
       S.pipe[key] = r.body;
     }
@@ -443,7 +507,7 @@
       if (S.callFilter === "error" && c[5] !== 1) return false;
       return !q || String(c[0]).toLowerCase().includes(q) || String(c[2]).toLowerCase().includes(q);
     }).sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0));
-    $("calls-hint").textContent = `${fmtInt(list.length)} call${list.length === 1 ? "" : "s"}${S.period === "all" ? "" : ` in ${labelMonth(S.period)}`}, newest first`;
+    $("calls-hint").textContent = `${fmtInt(list.length)} call${list.length === 1 ? "" : "s"}, ${periodText()}, newest first`;
     $("call-list").innerHTML = list.slice(0, S.callLimit).map(c => `
       <li><button class="row" data-call="${esc(c[0])}">
         <div class="row-main">
@@ -557,11 +621,19 @@
     $("sum-agent").innerHTML = `<option value="">All agents</option>` + (f.agents || []).map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
     const r = u.meta.dateRange;
     for (const id of ["sum-from", "sum-to"]) { $(id).value = ""; $(id).min = r ? r.from : ""; $(id).max = r ? r.to : ""; }
+    $("sum-level").value = "calls";
+    $("sum-level-wrap").classList.toggle("hidden", !(u.summary.totals && u.summary.totals.checks));
+    $("sum-group").value = "";
+    const f2 = u.facets || {};
+    for (const opt of $("sum-group").options) {
+      const need = { day: !!r, week: !!r, month: !!r, agent: (f2.agents || []).length > 0, auditor: (f2.auditors || []).length > 0, template: (f2.templates || []).length > 0 };
+      if (opt.value) opt.disabled = !need[opt.value];
+    }
   }
 
   function summaryQuery() {
     const q = new URLSearchParams({ source: (S.dump.upload && S.dump.upload.sources && S.dump.upload.sources[0]) || "dump" });
-    for (const [k, id] of [["template", "sum-seg"], ["agent", "sum-agent"], ["from", "sum-from"], ["to", "sum-to"]]) { const v = $(id).value; if (v) q.set(k, v); }
+    for (const [k, id] of [["template", "sum-seg"], ["agent", "sum-agent"], ["from", "sum-from"], ["to", "sum-to"], ["groupBy", "sum-group"]]) { const v = $(id).value; if (v) q.set(k, v); }
     return q.toString();
   }
 
@@ -581,7 +653,11 @@
       if (S.dump && S.dump.stale) $("dump-status").textContent = `Your last upload (${S.dump.name || "export"}) is still on the server for review emails. Upload again to see its summary here.`;
       return;
     }
-    const u = S.dump.upload, s = S.dump.summary, t = s.totals;
+    const u = S.dump.upload, s = S.dump.summary;
+    const checks = $("sum-level").value === "checks";
+    // "Sub-parameter checks" reads each parameter's summed checks, as on the dashboard
+    const view = p => (checks && p.checks ? { ...p, pass: p.checks.pass, fail: p.checks.fail, na: p.checks.na, null: 0, passPct: p.checks.passPct, failPct: p.checks.failPct, naPct: p.checks.naPct, passRateExNa: p.checks.passRateExNa, evaluated: p.checks.total } : p);
+    const t = checks && s.totals.checks ? s.totals.checks : s.totals;
     $("sum-file").textContent = u.file.name;
     $("sum-meta").textContent = `${fmtInt(u.meta.calls)} calls${u.meta.dateRange ? ` · ${prettyDate(u.meta.dateRange.from)} to ${prettyDate(u.meta.dateRange.to)}` : ""}`;
     const kpi = (label, value, sub) => `<article class="card metric kpi-sm"><span class="metric-label">${label}</span><p class="metric-value">${value}</p><p class="metric-sub">${sub}</p></article>`;
@@ -591,7 +667,7 @@
       kpi("Fail", `${fmt(t.failPct)}<small>%</small>`, `${fmtInt(t.fail)} verdicts`),
       kpi("NA", `${fmt(t.naPct)}<small>%</small>`, `${fmtInt(t.na)} verdicts`)
     ].join("");
-    const withData = s.parameters.filter(p => p.pass + p.fail + p.na + (p.null || 0) > 0).sort((a, b) => (b.failPct || 0) - (a.failPct || 0));
+    const withData = s.parameters.map(view).filter(p => p.pass + p.fail + p.na + (p.null || 0) > 0).sort((a, b) => (b.failPct || 0) - (a.failPct || 0));
     const hidden = s.parameters.length - withData.length;
     $("sum-count").textContent = `${withData.length} with data, highest Fail % first${hidden ? ` · ${hidden} with no data hidden` : ""}`;
     $("sum-export").href = `/api/dump/${encodeURIComponent(S.dump.id)}/export.csv?${summaryQuery()}`;
@@ -604,6 +680,38 @@
         </div>
         <div class="row-right"><div class="row-value">${fmt(p.failPct)}%</div><div class="row-sub">fail</div></div>
       </button></li>`).join("") || `<li class="empty">No parameters with data for this filter</li>`;
+    renderGroups();
+  }
+
+  const GROUP_LABELS = { day: "Day", week: "Week", month: "Month", agent: "Agent", auditor: "Auditor", template: "Segment" };
+  function renderGroups() {
+    const s = S.dump.summary;
+    const card = $("sum-groups-card");
+    card.classList.toggle("hidden", !s.groups);
+    if (!s.groups) return;
+    $("sum-groups-title").textContent = `By ${(GROUP_LABELS[s.filters.groupBy] || "group").toLowerCase()}`;
+    $("sum-groups").innerHTML = s.groups.map((g, i) => `
+      <li><button class="row" data-sumgroup="${i}">
+        <div class="row-main">
+          <div class="row-title">${esc(s.filters.groupBy === "template" ? segDisplay(g.key) : g.key)}</div>
+          <div class="row-sub">${fmtInt(g.calls)} calls · Pass ${fmt(g.totals.passPct)}% · NA ${fmt(g.totals.naPct)}%${g.criticalFailPct !== null && g.criticalFailPct !== undefined ? ` · Critical fail ${fmt(g.criticalFailPct)}%` : ""}</div>
+        </div>
+        <div class="row-right"><div class="row-value">${fmt(g.totals.failPct)}%</div><div class="row-sub">fail</div></div>
+      </button></li>`).join("");
+  }
+
+  function groupSheet(i) {
+    const s = S.dump.summary, g = s.groups[i];
+    if (!g) return;
+    const rows = s.parameters.map((p, idx) => { const [ps, f, n] = g.byParameter[idx]; const ev = ps + f + n; return { name: p.name, pass: ps, fail: f, na: n, failPct: ev ? (f / ev) * 100 : null }; })
+      .filter(r => r.failPct !== null).sort((a, b) => b.failPct - a.failPct).slice(0, 12);
+    openSheet(s.filters.groupBy === "template" ? segDisplay(g.key) : g.key, `
+      <div class="kv">
+        <div class="kv-cell"><span>Calls</span><b>${fmtInt(g.calls)}</b></div>
+        <div class="kv-cell"><span>Fail</span><b>${fmt(g.totals.failPct)}%</b></div>
+      </div>
+      <p class="section-label" style="margin-left:0">Parameters with the highest Fail %</p>
+      <div class="detail-rows">${rows.map(r => `<div class="detail-row"><span>${esc(r.name)}</span><span>${fmt(r.failPct)}% · ${fmtInt(r.fail)} of ${fmtInt(r.pass + r.fail + r.na)}</span></div>`).join("")}</div>`);
   }
 
   function summarySheet(name) {
@@ -974,7 +1082,7 @@
       <div class="detail-rows">
         ${[["True pass (both Pass)", p.tp], ["True fail (both Fail)", p.tf], ["False fail (Auto Fail, manual Pass)", p.ff], ["False pass (Auto Pass, manual Fail)", p.fp], ["True NA (both NA)", p.tna], ["False NA (one side NA)", p.fna], ["Audits counted", p.audits]].map(([k, v]) => `<div class="detail-row"><span>${k}</span><span>${fmtInt(v)}</span></div>`).join("")}
       </div>
-      <p class="footnote" style="margin-top:14px">${esc((S.segments.find(s => s.id === S.segmentId) || {}).name || "")} · ${S.period === "all" ? "All time" : labelMonth(S.period)} · transcript errors excluded</p>`);
+      <p class="footnote" style="margin-top:14px">${esc((S.segments.find(s => s.id === S.segmentId) || {}).name || "")} · ${esc(periodText())} · transcript errors ${S.F.excludeErrors ? "excluded" : "included"}${p.errors ? ` (${fmtInt(p.errors)} flagged)` : ""}</p>`);
   }
 
   function auditorSheet(name) {
@@ -1017,12 +1125,6 @@
 
   function show(sectionId) { for (const id of ALL_SECTIONS) $(id).classList.toggle("hidden", id !== sectionId); }
 
-  function syncPeriodsBar() {
-    const usesPeriod = !S.page && ["overview", "accuracy", "calls"].includes(S.tab) && !(S.tab === "accuracy" && S.accView === "pipeline");
-    $("periods").classList.toggle("hidden", !usesPeriod);
-    $("date-bar").classList.toggle("hidden", !(usesPeriod && S.showDates));
-  }
-
   function goTab(tab, { keepPage = false } = {}) {
     S.tab = tab;
     if (!keepPage) S.page = null;
@@ -1036,8 +1138,9 @@
     $("top-title").textContent = TABS[tab][1];
     const usesSegment = ["overview", "accuracy", "calls"].includes(tab);
     $("btn-segment").classList.toggle("hidden", !usesSegment);
-    syncPeriodsBar();
+    $("periods").classList.toggle("hidden", !(usesSegment && !(tab === "accuracy" && S.accView === "pipeline")));
     show(`tab-${tab}`);
+    renderFilterSummary();
     if (tab === "accuracy" && S.accView === "pipeline") loadPipeline();
     if (tab === "more") { loadSync(); if (isAdmin()) loadMailStatus(); }
     window.scrollTo({ top: 0 });
@@ -1053,10 +1156,11 @@
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === "tools"));
     $("btn-back").classList.remove("hidden");
     $("btn-segment").classList.add("hidden");
-    syncPeriodsBar();
+    $("periods").classList.add("hidden");
     $("top-eyebrow").textContent = PAGES[page][0];
     $("top-title").textContent = PAGES[page][1];
     show(`page-${page}`);
+    $("filter-summary").classList.add("hidden");
     PAGES[page][2]();
     window.scrollTo({ top: 0 });
   }
@@ -1070,7 +1174,8 @@
     S.accView = view;
     document.querySelectorAll("[data-acc]").forEach(b => { const on = b.dataset.acc === view; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); });
     for (const v of ["parameters", "auditors", "pipeline"]) $(`acc-${v}`).classList.toggle("hidden", v !== view);
-    syncPeriodsBar();
+    $("periods").classList.toggle("hidden", view === "pipeline");
+    $("filter-summary").classList.toggle("hidden", view === "pipeline" || !activeFilterCount());
     if (view === "pipeline") loadPipeline();
   }
 
@@ -1091,15 +1196,10 @@
     if (d.tab) goTab(d.tab);
     else if (d.goto) goTab(d.goto);
     else if (d.page) goPage(d.page);
-    else if (d.period) {
-      S.period = d.period; S.fromDate = ""; S.toDate = ""; S.showDates = false;
-      $("mob-from").value = ""; $("mob-to").value = ""; S.callLimit = 40;
-      renderPeriods(); syncPeriodsBar(); recompute();
-    }
-    else if (d.dates === "toggle") {
-      S.showDates = !S.showDates;
-      renderPeriods(); syncPeriodsBar();
-    }
+    else if (d.period) { S.period = d.period; if (d.period !== "custom") { S.F.from = ""; S.F.to = ""; } S.callLimit = 40; renderPeriods(); recompute(); }
+    else if (d.openfilters) filterSheet();
+    else if (d.applyfilters) applyFilters();
+    else if (d.resetfilters || d.clearfilters) resetFilters();
     else if (d.param) paramSheet(d.param);
     else if (d.auditor !== undefined) auditorSheet(d.auditor);
     else if (d.auditorcalls !== undefined) { closeSheet(); $("call-search").value = d.auditorcalls; goTab("calls"); renderCalls(); }
@@ -1119,6 +1219,7 @@
     }
     else if (d.call) callSheet(d.call);
     else if (d.sumparam) summarySheet(d.sumparam);
+    else if (d.sumgroup !== undefined) groupSheet(Number(d.sumgroup));
     else if (d.viewemail) emailSheet(d.viewemail);
     else if (d.sendseg) confirmTap(el, d.force ? "Tap again: send again" : "Tap again to send", () => sendReview([d.sendseg], d.force === "1"));
     else if (d.qmadd !== undefined) { readQaMap(); QM[Number(d.qmadd)].qas.push({ name: "", email: "" }); renderQaMap(); }
@@ -1143,26 +1244,13 @@
   $("sheet-backdrop").addEventListener("click", closeSheet);
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
   $("param-search").addEventListener("input", renderParams);
-  const applyMobileDates = () => {
-    S.fromDate = $("mob-from").value || "";
-    S.toDate = $("mob-to").value || "";
-    S.period = hasCustomDates() ? "custom" : "all";
-    S.callLimit = 40;
-    renderPeriods();
-    recompute();
-  };
-  $("mob-from").addEventListener("change", applyMobileDates);
-  $("mob-to").addEventListener("change", applyMobileDates);
-  $("mob-date-clear").addEventListener("click", () => {
-    $("mob-from").value = ""; $("mob-to").value = "";
-    S.fromDate = ""; S.toDate = ""; S.period = "all"; S.showDates = false; S.callLimit = 40;
-    renderPeriods(); syncPeriodsBar(); recompute();
-  });
   let callTimer = null;
   $("call-search").addEventListener("input", () => { clearTimeout(callTimer); callTimer = setTimeout(() => { S.callLimit = 40; renderCalls(); }, 150); });
   $("calls-more").addEventListener("click", () => { S.callLimit += 40; renderCalls(); });
   $("dump-file").addEventListener("change", e => { uploadDump(e.target.files[0]); e.target.value = ""; });
-  for (const id of ["sum-seg", "sum-agent", "sum-from", "sum-to"]) $(id).addEventListener("change", refreshSummary);
+  for (const id of ["sum-seg", "sum-agent", "sum-from", "sum-to", "sum-group"]) $(id).addEventListener("change", refreshSummary);
+  $("sum-level").addEventListener("change", renderSummary);
+  $("pipe-months").addEventListener("change", loadPipeline);
   $("sum-clear").addEventListener("click", e => confirmTap(e.currentTarget, "Tap again to remove", () => clearDump()));
   $("rv-preview").addEventListener("click", previewReview);
   $("qm-save").addEventListener("click", saveQaMap);

@@ -59,12 +59,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .periods::-webkit-scrollbar { display: none; }
 .period { flex: 0 0 auto; min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,0.7); font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .period.active { background: var(--dark); border-color: var(--dark); color: #fff; }
-.date-bar { padding: 0 20px 14px; }
-.date-inputs { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 10px 12px; box-shadow: var(--shadow); }
-.date-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.date-field span { font-size: 11px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.03em; }
-.date-field .input { min-height: 40px; padding: 0 10px; border-radius: 12px; font-size: 13px; min-width: 0; }
-.date-inputs .chip-sm { min-height: 40px; padding: 0 14px; }
 
 main { padding: 0 16px calc(104px + var(--safe-bottom)); outline: none; }
 .tab { display: flex; flex-direction: column; gap: 14px; animation: rise 0.22s ease-out; }
@@ -272,3 +266,14 @@ textarea.input { min-height: 96px; padding: 12px 16px; resize: vertical; line-he
 .rcpt-row .input { min-height: 44px; font-size: 14px; }
 .kpi-sm { padding: 16px; border-radius: 22px; }
 .kpi-sm .metric-value { font-size: 30px; margin: 8px 0 2px; }
+
+.period-filter { display: inline-flex; align-items: center; gap: 8px; }
+.period-filter .badge { min-width: 20px; height: 20px; border-radius: 999px; background: #fff; color: var(--dark); font-size: 11.5px; font-weight: 800; display: inline-grid; place-items: center; padding: 0 6px; }
+.period.has-filters { background: var(--dark); border-color: var(--dark); color: #fff; }
+.filter-summary { margin: -6px 20px 12px; font-size: 12.5px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.filter-summary .pill { background: #fff; border: 1px solid var(--line); color: var(--ink-2); font-weight: 600; }
+.filter-summary .link { min-height: 32px; font-size: 13px; }
+.sheet .form-grid { margin-top: 4px; }
+.sheet .switch-row { border-top: 1px solid var(--line); padding: 12px 0; }
+.sheet-actions { display: flex; gap: 10px; margin-top: 16px; }
+.sheet-actions .btn { flex: 1; margin: 0; }

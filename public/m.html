@@ -45,14 +45,8 @@
       </button>
     </header>
 
-    <nav class="periods" id="periods" aria-label="Period"></nav>
-    <div id="date-bar" class="date-bar hidden" aria-label="Date range filter">
-      <div class="date-inputs">
-        <label class="date-field"><span>From</span><input id="mob-from" type="date" class="input" aria-label="From date"></label>
-        <label class="date-field"><span>To</span><input id="mob-to" type="date" class="input" aria-label="To date"></label>
-        <button type="button" id="mob-date-clear" class="chip-sm">Clear</button>
-      </div>
-    </div>
+    <nav class="periods" id="periods" aria-label="Period and filters"></nav>
+    <p class="filter-summary hidden" id="filter-summary"></p>
 
     <main id="main" tabindex="-1">
       <!-- ================= Overview ================= -->
@@ -124,6 +118,10 @@
           <article class="card">
             <h2 class="card-title">Accuracy pipeline</h2>
             <p class="card-sub" id="pipe-sub">Weekly and monthly checks against the targets.</p>
+            <label class="field-label" for="pipe-months" style="display:block;margin-top:12px">Months to check</label>
+            <select id="pipe-months" class="input" style="margin-top:6px">
+              <option value="">Default (as on the dashboard)</option><option value="1">Last 1 month</option><option value="2">Last 2 months</option><option value="3">Last 3 months</option><option value="4">Last 4 months</option><option value="6">Last 6 months</option><option value="12">Last 12 months</option>
+            </select>
             <div class="chips chips-wrap" id="pipe-status" role="radiogroup" aria-label="Filter by status"></div>
           </article>
           <ul class="list list-cards" id="pipe-list"></ul>
@@ -193,9 +191,15 @@
               <div><label class="field-label" for="sum-agent">Agent</label><select id="sum-agent" class="input"></select></div>
               <div><label class="field-label" for="sum-from">From</label><input type="date" id="sum-from" class="input"></div>
               <div><label class="field-label" for="sum-to">To</label><input type="date" id="sum-to" class="input"></div>
+              <div id="sum-level-wrap"><label class="field-label" for="sum-level">Count</label><select id="sum-level" class="input"><option value="calls">Calls (one verdict per call)</option><option value="checks">Sub-parameter checks</option></select></div>
+              <div><label class="field-label" for="sum-group">Break down by</label><select id="sum-group" class="input"><option value="">No breakdown</option><option value="day">Day</option><option value="week">Week (1-7, 8-14, 15-21, 22+)</option><option value="month">Month</option><option value="agent">Agent</option><option value="auditor">Auditor</option><option value="template">Segment</option></select></div>
             </div>
           </article>
           <div class="grid-2" id="sum-kpis"></div>
+          <article class="card hidden" id="sum-groups-card">
+            <div class="card-head"><div><h2 class="card-title" id="sum-groups-title">Breakdown</h2><p class="card-sub">Tap a row for its parameters with the most fails</p></div></div>
+            <ul class="list" id="sum-groups"></ul>
+          </article>
           <article class="card">
             <div class="card-head">
               <div><h2 class="card-title">Parameters</h2><p class="card-sub" id="sum-count"></p></div>
