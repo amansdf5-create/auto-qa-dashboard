@@ -1,6 +1,16 @@
 # Traya Auto QA Android app
 
-An Android app that opens the dashboard's mobile screens (`/m`): agreement, recall and specificity per segment and month, weekly trend, the parameters furthest below target, and every segment. The full dashboard (uploads, daily fail review emails, QA mapping, vertical report) opens from the More tab.
+An Android app with every dashboard feature in app screens (`/m`):
+
+| Tab | What it does |
+|---|---|
+| Overview | Agreement, recall and specificity per segment and month against the targets, monthly or weekly trend, parameters furthest below target |
+| Accuracy | Parameters (search, sort by lowest recall or specificity, full counts), Auditors (agreement per auditor, their calls), Pipeline (Chronic, Regressing, Intermittent and other statuses, monthly rates, recommended action) |
+| Calls | Search by call ID or auditor, filter mismatches or transcript errors, Auto QA vs manual per parameter, mark transcript errors (admin) |
+| Tools | Parameter Summary (upload an export, filter by segment, agent and dates, export CSV), Daily Fail Review (preview, view each email, send per segment or all, QA mapping, email format, send log), Vertical report (preview, send now, To / CC / BCC, 8 PM schedule) |
+| More | Sync status and Sync now (admin), Gmail connection (admin), log out |
+
+Viewers see the reading screens and Parameter Summary; email and settings screens are for admins, as on the dashboard.
 
 It is installed from an `.apk` file, not from the Play Store.
 

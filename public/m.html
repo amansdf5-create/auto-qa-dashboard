@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/mobile.css">
 </head>
 <body>
-  <!-- Login -->
+  <!-- Sign in -->
   <section id="screen-login" class="screen login hidden" aria-labelledby="login-title">
     <div class="login-brand">
       <div class="logo" aria-hidden="true">
@@ -28,12 +28,16 @@
     </form>
   </section>
 
-  <!-- App -->
   <div id="app" class="hidden">
     <header class="topbar">
-      <div>
-        <p class="eyebrow" id="top-eyebrow">Overview</p>
-        <h1 class="title" id="top-title">Accuracy</h1>
+      <div class="topbar-left">
+        <button class="icon-btn hidden" id="btn-back" aria-label="Back">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </button>
+        <div class="topbar-titles">
+          <p class="eyebrow" id="top-eyebrow">Overview</p>
+          <h1 class="title" id="top-title">Accuracy</h1>
+        </div>
       </div>
       <button class="chip chip-segment" id="btn-segment" aria-haspopup="dialog" aria-label="Choose segment">
         <span class="dot" aria-hidden="true"></span><span id="segment-name">Segment</span>
@@ -44,7 +48,7 @@
     <nav class="periods" id="periods" aria-label="Period"></nav>
 
     <main id="main" tabindex="-1">
-      <!-- Overview -->
+      <!-- ================= Overview ================= -->
       <section id="tab-overview" class="tab" aria-label="Overview">
         <article class="card card-hero" aria-label="Agreement">
           <div class="hero-top">
@@ -54,7 +58,6 @@
           <p class="hero-value"><span id="hero-acc">--</span><small>%</small></p>
           <p class="hero-sub" id="hero-sub">Auto QA and manual audit verdicts that match</p>
         </article>
-
         <div class="grid-2">
           <article class="card metric" id="card-recall">
             <div class="metric-top"><span class="metric-label">Recall</span><span class="pill" id="recall-pill"></span></div>
@@ -67,60 +70,230 @@
             <p class="metric-sub">True fail ÷ (true fail + false pass)</p>
           </article>
         </div>
-
         <article class="card">
           <div class="card-head">
-            <div>
-              <h2 class="card-title" id="trend-title">Agreement trend</h2>
-              <p class="card-sub" id="trend-sub">Last 8 weeks</p>
-            </div>
+            <div><h2 class="card-title" id="trend-title">Agreement trend</h2><p class="card-sub" id="trend-sub"></p></div>
             <span class="pill pill-soft" id="calls-count"></span>
           </div>
-          <div class="bars" id="trend-bars" role="img" aria-label="Weekly agreement chart"></div>
+          <div class="bars" id="trend-bars" role="img" aria-label="Agreement chart"></div>
         </article>
-
         <article class="card">
           <div class="card-head">
-            <div>
-              <h2 class="card-title">Needs attention</h2>
-              <p class="card-sub">Lowest recall or specificity</p>
-            </div>
-            <button class="link" data-goto="parameters">See all</button>
+            <div><h2 class="card-title">Needs attention</h2><p class="card-sub">Lowest recall or specificity</p></div>
+            <button class="link" data-goto="accuracy">See all</button>
           </div>
           <ul class="list" id="attention-list"></ul>
         </article>
       </section>
 
-      <!-- Parameters -->
-      <section id="tab-parameters" class="tab hidden" aria-label="Parameters">
+      <!-- ================= Accuracy ================= -->
+      <section id="tab-accuracy" class="tab hidden" aria-label="Accuracy">
+        <div class="segmented" role="tablist" aria-label="Accuracy views">
+          <button role="tab" class="seg-btn active" data-acc="parameters" aria-selected="true">Parameters</button>
+          <button role="tab" class="seg-btn" data-acc="auditors" aria-selected="false">Auditors</button>
+          <button role="tab" class="seg-btn" data-acc="pipeline" aria-selected="false">Pipeline</button>
+        </div>
+
+        <div id="acc-parameters" class="stack">
+          <div class="search">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <label for="param-search" class="sr-only">Search parameters</label>
+            <input id="param-search" type="search" class="input input-search" placeholder="Search parameters">
+          </div>
+          <div class="chips" role="radiogroup" aria-label="Sort parameters">
+            <button class="chip-sm active" data-sort="recall" role="radio" aria-checked="true">Lowest recall</button>
+            <button class="chip-sm" data-sort="spec" role="radio" aria-checked="false">Lowest specificity</button>
+            <button class="chip-sm" data-sort="name" role="radio" aria-checked="false">A to Z</button>
+          </div>
+          <ul class="list list-cards" id="param-list"></ul>
+        </div>
+
+        <div id="acc-auditors" class="stack hidden">
+          <p class="hint">Agreement between each auditor's verdicts and Auto QA, for the selected period.</p>
+          <ul class="list list-cards" id="auditor-list"></ul>
+        </div>
+
+        <div id="acc-pipeline" class="stack hidden">
+          <article class="card">
+            <h2 class="card-title">Accuracy pipeline</h2>
+            <p class="card-sub" id="pipe-sub">Weekly and monthly checks against the targets.</p>
+            <div class="chips chips-wrap" id="pipe-status" role="radiogroup" aria-label="Filter by status"></div>
+          </article>
+          <ul class="list list-cards" id="pipe-list"></ul>
+        </div>
+      </section>
+
+      <!-- ================= Calls ================= -->
+      <section id="tab-calls" class="tab hidden" aria-label="Calls">
         <div class="search">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          <label for="param-search" class="sr-only">Search parameters</label>
-          <input id="param-search" type="search" class="input input-search" placeholder="Search parameters">
+          <label for="call-search" class="sr-only">Search call ID or auditor</label>
+          <input id="call-search" type="search" class="input input-search" placeholder="Search call ID or auditor">
         </div>
-        <div class="segmented" role="tablist" aria-label="Sort parameters">
-          <button role="tab" class="seg-btn active" data-sort="recall" aria-selected="true">Lowest recall</button>
-          <button role="tab" class="seg-btn" data-sort="spec" aria-selected="false">Lowest specificity</button>
-          <button role="tab" class="seg-btn" data-sort="name" aria-selected="false">A to Z</button>
+        <div class="chips">
+          <button class="chip-sm active" data-callfilter="all" aria-pressed="true">All calls</button>
+          <button class="chip-sm" data-callfilter="mismatch" aria-pressed="false">With mismatches</button>
+          <button class="chip-sm" data-callfilter="error" aria-pressed="false">Transcript errors</button>
         </div>
-        <ul class="list list-cards" id="param-list"></ul>
+        <p class="hint" id="calls-hint"></p>
+        <ul class="list list-cards" id="call-list"></ul>
+        <button class="btn btn-light btn-block hidden" id="calls-more">Show more</button>
       </section>
 
-      <!-- Segments -->
-      <section id="tab-segments" class="tab hidden" aria-label="Segments">
-        <ul class="list list-cards" id="segment-list"></ul>
+      <!-- ================= Tools ================= -->
+      <section id="tab-tools" class="tab hidden" aria-label="Tools">
+        <button class="tool-card" data-page="summary">
+          <span class="tool-icon tone-mint" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
+          <span class="tool-text"><b>Parameter Summary</b><span>Upload an Auto QA export: pass, fail and NA per parameter</span></span>
+        </button>
+        <button class="tool-card admin-only" data-page="review">
+          <span class="tool-icon tone-amber" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3.5 7l8.5 6 8.5-6"/></svg></span>
+          <span class="tool-text"><b>Daily Fail Review</b><span>Top failing parameters per segment, emailed to the segment's QAs</span></span>
+        </button>
+        <button class="tool-card admin-only" data-page="vertical">
+          <span class="tool-icon tone-dark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19h16M7 16V9M12 16V5M17 16v-4"/></svg></span>
+          <span class="tool-text"><b>Vertical accuracy report</b><span>Daily recall and specificity email, sent at 8 PM or now</span></span>
+        </button>
+        <div class="admin-only">
+          <p class="section-label">Settings</p>
+          <button class="tool-card tool-card-sm" data-page="qamap"><span class="tool-text"><b>QA mapping</b><span id="qamap-count">QA name and email per segment</span></span></button>
+          <button class="tool-card tool-card-sm" data-page="template"><span class="tool-text"><b>Email format</b><span>Subject and wording of review emails</span></span></button>
+          <button class="tool-card tool-card-sm" data-page="log"><span class="tool-text"><b>Send log</b><span>Every review email sent, with status</span></span></button>
+        </div>
       </section>
 
-      <!-- More -->
+      <!-- ================= Tool pages ================= -->
+      <!-- Parameter Summary -->
+      <section id="page-summary" class="tab hidden" aria-label="Parameter Summary">
+        <article class="card upload-card" id="sum-upload">
+          <h2 class="card-title">Upload an export</h2>
+          <p class="card-sub">CSV, TSV or Excel, up to 20 MB. Kept on the server for 60 minutes, then deleted.</p>
+          <label class="btn btn-dark btn-block file-btn">
+            <input type="file" id="dump-file" accept=".csv,.tsv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only">
+            <span id="dump-file-label">Choose file</span>
+          </label>
+          <div class="progress progress-lg hidden" id="dump-progress"><span style="width:0%"></span></div>
+          <p class="hint" id="dump-status"></p>
+        </article>
+        <div id="sum-result" class="stack hidden">
+          <article class="card">
+            <div class="card-head">
+              <div><h2 class="card-title" id="sum-file">File</h2><p class="card-sub" id="sum-meta"></p></div>
+              <button class="link" id="sum-clear">Remove</button>
+            </div>
+            <div class="form-grid">
+              <div><label class="field-label" for="sum-seg">Segment</label><select id="sum-seg" class="input"></select></div>
+              <div><label class="field-label" for="sum-agent">Agent</label><select id="sum-agent" class="input"></select></div>
+              <div><label class="field-label" for="sum-from">From</label><input type="date" id="sum-from" class="input"></div>
+              <div><label class="field-label" for="sum-to">To</label><input type="date" id="sum-to" class="input"></div>
+            </div>
+          </article>
+          <div class="grid-2" id="sum-kpis"></div>
+          <article class="card">
+            <div class="card-head">
+              <div><h2 class="card-title">Parameters</h2><p class="card-sub" id="sum-count"></p></div>
+              <a class="link" id="sum-export" href="#">Export CSV</a>
+            </div>
+            <ul class="list" id="sum-list"></ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- Daily Fail Review -->
+      <section id="page-review" class="tab hidden" aria-label="Daily Fail Review">
+        <article class="card" id="rv-status-card">
+          <h2 class="card-title">Sending</h2>
+          <p class="card-sub" id="rv-mail"></p>
+          <p class="card-sub" id="rv-qas"></p>
+        </article>
+        <article class="card hidden" id="rv-need-upload">
+          <h2 class="card-title">Upload today's export first</h2>
+          <p class="card-sub">The review uses the export uploaded in Parameter Summary.</p>
+          <button class="btn btn-dark btn-block" data-page="summary">Open Parameter Summary</button>
+        </article>
+        <article class="card hidden" id="rv-form">
+          <h2 class="card-title">Choose the day</h2>
+          <div class="form-grid">
+            <div class="span-2"><label class="field-label" for="rv-day">Day (evaluated at)</label><select id="rv-day" class="input"></select></div>
+            <div><label class="field-label" for="rv-top">Top parameters</label><input id="rv-top" type="number" min="1" max="10" value="5" class="input"></div>
+            <div><label class="field-label" for="rv-min">Minimum evaluated calls</label><input id="rv-min" type="number" min="1" max="500" value="10" class="input"></div>
+            <div class="span-2"><label class="field-label" for="rv-due">Review due by</label><input id="rv-due" type="text" maxlength="60" value="end of day tomorrow" class="input"></div>
+          </div>
+          <button class="btn btn-dark btn-block" id="rv-preview">Preview emails</button>
+        </article>
+        <div id="rv-result" class="stack"></div>
+      </section>
+
+      <!-- QA mapping -->
+      <section id="page-qamap" class="tab hidden" aria-label="QA mapping">
+        <p class="hint">Review emails for a segment go to the QAs listed under it, and its failed calls are split between them. The same QA can sit under several segments.</p>
+        <div id="qm-list" class="stack"></div>
+        <div class="row-inline">
+          <label for="qm-new-seg" class="sr-only">Add a segment</label>
+          <input id="qm-new-seg" class="input" placeholder="Add a segment, for example O6 Male">
+          <button class="btn btn-light" id="qm-add-seg">Add</button>
+        </div>
+        <p class="error" id="qm-msg" role="status"></p>
+        <button class="btn btn-dark btn-block sticky-cta" id="qm-save">Save mapping</button>
+      </section>
+
+      <!-- Email format -->
+      <section id="page-template" class="tab hidden" aria-label="Email format">
+        <article class="card">
+          <p class="card-sub">Applies to every segment's review email. You can use {{segment}}, {{date}}, {{calls}}, {{calls_word}}, {{top_count}} and {{due_by}}.</p>
+          <div class="stack" id="tp-fields"></div>
+          <p class="error" id="tp-msg" role="status"></p>
+          <button class="btn btn-dark btn-block" id="tp-save">Save format</button>
+          <button class="btn btn-light btn-block" id="tp-reset">Reset to default</button>
+        </article>
+      </section>
+
+      <!-- Send log -->
+      <section id="page-log" class="tab hidden" aria-label="Send log">
+        <ul class="list list-cards" id="log-list"></ul>
+      </section>
+
+      <!-- Vertical report -->
+      <section id="page-vertical" class="tab hidden" aria-label="Vertical accuracy report">
+        <article class="card">
+          <h2 class="card-title">Report day</h2>
+          <label class="field-label" for="vr-date">Day</label>
+          <select id="vr-date" class="input"></select>
+          <button class="btn btn-dark btn-block" id="vr-preview">Preview report</button>
+        </article>
+        <div id="vr-result" class="stack"></div>
+        <article class="card">
+          <div class="card-head">
+            <div><h2 class="card-title">Recipients</h2><p class="card-sub">To, CC and BCC for the daily email</p></div>
+            <button class="link" id="vr-add">Add</button>
+          </div>
+          <div id="vr-recipients" class="stack"></div>
+          <div class="switch-row">
+            <div><b>Send automatically</b><p class="card-sub" id="vr-sched-text">Every day at 8:00 PM</p></div>
+            <label class="switch"><input type="checkbox" id="vr-sched"><span aria-hidden="true"></span><span class="sr-only">Send automatically every day</span></label>
+          </div>
+          <label class="field-label" for="vr-time">Time (India)</label>
+          <input type="time" id="vr-time" class="input" value="20:00">
+          <p class="error" id="vr-msg" role="status"></p>
+          <button class="btn btn-light btn-block" id="vr-save">Save recipients and schedule</button>
+        </article>
+        <article class="card">
+          <h2 class="card-title">Recent sends</h2>
+          <ul class="list" id="vr-log"></ul>
+        </article>
+      </section>
+
+      <!-- ================= More ================= -->
       <section id="tab-more" class="tab hidden" aria-label="More">
         <article class="card">
           <h2 class="card-title">Data sync</h2>
           <p class="card-sub" id="sync-text">Checking...</p>
+          <button class="btn btn-light btn-block admin-only" id="btn-sync">Sync now</button>
         </article>
-        <article class="card">
-          <h2 class="card-title">Full dashboard</h2>
-          <p class="card-sub">Parameter Summary uploads, daily fail review emails, QA mapping and the vertical report open in the full dashboard.</p>
-          <a class="btn btn-dark btn-block" href="/#dashboard" id="open-full">Open full dashboard</a>
+        <article class="card admin-only">
+          <h2 class="card-title">Gmail</h2>
+          <p class="card-sub" id="gmail-text">Checking...</p>
+          <a class="btn btn-light btn-block" id="gmail-connect" href="/api/review/oauth/start">Connect Gmail</a>
         </article>
         <article class="card">
           <h2 class="card-title">Account</h2>
@@ -136,13 +309,17 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
         <span>Overview</span>
       </button>
-      <button class="tab-btn" data-tab="parameters">
+      <button class="tab-btn" data-tab="accuracy">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
-        <span>Parameters</span>
+        <span>Accuracy</span>
       </button>
-      <button class="tab-btn" data-tab="segments">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><circle cx="16.5" cy="9.5" r="2.5"/><path d="M2.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M14 15.2c2.6-.4 5 .8 6 3.8"/></svg>
-        <span>Segments</span>
+      <button class="tab-btn" data-tab="calls">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>
+        <span>Calls</span>
+      </button>
+      <button class="tab-btn" data-tab="tools">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M17 13v8M13 17h8"/></svg>
+        <span>Tools</span>
       </button>
       <button class="tab-btn" data-tab="more">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
@@ -151,7 +328,6 @@
     </nav>
   </div>
 
-  <!-- Bottom sheet (segment picker, parameter details) -->
   <div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
   <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
     <div class="sheet-handle" aria-hidden="true"></div>
