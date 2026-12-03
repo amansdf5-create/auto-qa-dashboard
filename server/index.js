@@ -232,7 +232,10 @@ function startAutoSync() {
   setTimeout(catchUp, 15 * 1000).unref();
   setInterval(rotate, tickMs).unref();
 
-  // Backup 8:00 PM IST vertical accuracy report check (in case instance is awake at trigger time)
+}
+
+// Backup for the 8 PM IST report when the server is awake; runs even if auto sync is off
+function startVerticalSchedule() {
   const checkVerticalSchedule = async () => {
     try {
       const cfg = verticalReport.getConfig();
@@ -267,6 +270,7 @@ if (require.main === module) {
     app.listen(PORT, "0.0.0.0", () => {
       console.log(`Auto QA dashboard on http://0.0.0.0:${PORT} (storage: ${store.persistenceMode()})`);
       startAutoSync();
+      startVerticalSchedule();
       startCleanup();
     });
   })().catch(e => {

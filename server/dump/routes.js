@@ -366,7 +366,12 @@ function createReviewRouter({ requireAdmin }) {
         candidates = p.emails.filter(m => reqSet.has(String(m.segmentCode || m.segment).toLowerCase()) || reqSet.has(String(m.segment || "").toLowerCase()));
         if (!candidates.length) return res.status(400).json({ error: "No matching segment found in this preview." });
       }
-      const targets = force ? candidates : candidates.filter(m => !m.sent);
+      // m.sending blocks a second request (double click, two tabs) while the first is still sending
+      const busy = candidates.filter(m => m.sending);
+      const targets = (force ? candidates : candidates.filter(m => !m.sent)).filter(m => !m.sending);
+      if (!targets.length && busy.length) {
+        return res.status(409).json({ error: "These email(s) are being sent right now. Wait for the result before sending again.", duplicates: busy.map(m => m.segmentCode) });
+      }
       if (!targets.length) {
         if (!requested) previews.delete(String(previewId));
         return res.status(409).json({ error: "Selected segment email(s) were already sent from this preview. Send again only if you mean to.", duplicates: candidates.map(m => m.segmentCode) });
@@ -377,6 +382,7 @@ function createReviewRouter({ requireAdmin }) {
         return res.status(409).json({ error: `Emails for ${dupes.map(review.segmentLabel).join(", ")} on ${p.date} were already sent. Send again only if you mean to.`, duplicates: dupes });
       }
       if (!requested) previews.delete(String(previewId)); // legacy whole-preview one-shot send
+      for (const m of targets) m.sending = true;
       const results = new Array(targets.length);
       let cursor = 0;
       async function worker() {
@@ -390,6 +396,8 @@ function createReviewRouter({ requireAdmin }) {
             results[i] = { to: m.to.map(t => t.email).join(", "), segment: m.segment, segmentCode: m.segmentCode, calls: m.rows.length, status: "sent", ms: Date.now() - t0, messageId: r.id || null };
           } catch (e) {
             results[i] = { to: m.to.map(t => t.email).join(", "), segment: m.segment, segmentCode: m.segmentCode, calls: m.rows.length, status: "failed", ms: Date.now() - t0, error: e.message };
+          } finally {
+            m.sending = false;
           }
         }
       }

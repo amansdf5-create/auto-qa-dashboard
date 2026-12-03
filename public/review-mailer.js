@@ -42,7 +42,7 @@
     if (!s) return "";
     const same = normSeg(s.label) === normSeg(s.code);
     const name = same ? s.label : `${s.label} (${s.code})`;
-    return `${name} — ${fmt(s.calls)} calls`;
+    return `${name}: ${fmt(s.calls)} calls`;
   }
 
   function syncVisibility() {
@@ -129,11 +129,11 @@
       const persistHint = st.ready && !st.persistent
         ? `<div class="text-[10px] text-amber-700 mt-1">Temporary disk: connection will reset when Render restarts unless <code>STATE_GIST_ID</code> + <code>GITHUB_STATE_TOKEN</code> (or <code>UPSTASH_REDIS_REST_URL</code> / <code>GMAIL_TOKEN_ENC</code> / <code>DATA_DIR</code>) is set on Render.</div>`
         : st.ready && st.persistent
-          ? `<div class="text-[10px] text-emerald-700 mt-0.5">Saved permanently — stays connected across restarts and all devices.</div>`
+          ? `<div class="text-[10px] text-emerald-700 mt-0.5">Saved permanently: stays connected across restarts and all devices.</div>`
           : "";
       $("review-mail-status").innerHTML = st.ready
         ? `Sends from <strong>${esc(st.from)}</strong> via ${via} <a href="/api/review/oauth/start" class="${btn}">Reconnect</a><button onclick="ReviewMailer.disconnectGmail(this)" class="${btn}">Disconnect</button>${persistHint}`
-        : `<span class="text-amber-700 font-semibold">Gmail OAuth client ready — click Connect Gmail to sign in${st.from ? ` as <strong>${esc(st.from)}</strong>` : ""}.</span> <a href="/api/review/oauth/start" class="${btn} border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100">Connect Gmail</a>
+        : `<span class="text-amber-700 font-semibold">Gmail OAuth client ready: click Connect Gmail to sign in${st.from ? ` as <strong>${esc(st.from)}</strong>` : ""}.</span> <a href="/api/review/oauth/start" class="${btn} border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100">Connect Gmail</a>
            <div class="text-[10px] text-slate-500 mt-1 break-all">Redirect URI required in Google Cloud Console: <code>${esc(st.redirectUri)}</code></div>`;
     } else {
       $("review-mail-status").innerHTML = st.ready
@@ -197,7 +197,7 @@
   const SOURCE_NOTE = {
     env: "Loaded from QA_RECIPIENTS on Render. Saving updates server storage.",
     saved_temporary: "Saved on server (ephemeral disk) & backed up in this browser. For permanent cross-device sharing, set STATE_GIST_ID + GITHUB_STATE_TOKEN (or UPSTASH_REDIS_REST_URL / QA_RECIPIENTS) on Render.",
-    saved: "Saved permanently — shared across all devices and restarts.", none: ""
+    saved: "Saved permanently: shared across all devices and restarts.", none: ""
   };
 
   // ---------------------------------------------------------------------------
@@ -326,7 +326,7 @@
            </div>
          </div>`
       : `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
-           <div>No mapped segment has failed calls ready to email yet. Add at least 1 QA for any single segment — remaining unmapped segments will be skipped.</div>
+           <div>No mapped segment has failed calls ready to email yet. Add at least 1 QA for any single segment: remaining unmapped segments will be skipped.</div>
            <button onclick="ReviewMailer.openQaList()" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 shrink-0">Open QA Mapping</button>
          </div>`;
 
@@ -334,7 +334,7 @@
     for (const a of (p.alreadySent || [])) notesList.push(`${a.segment}: emails for ${p.date} were already sent ${a.sends} time(s). Sending again requires confirmation.`);
     const notesBlock = notesList.length
       ? `<details class="border border-amber-200 bg-amber-50/50 rounded-xl px-3 py-2 text-[11px] text-amber-900">
-           <summary class="cursor-pointer font-semibold">${notesList.length} segment note(s) / skipped segments — click to expand</summary>
+           <summary class="cursor-pointer font-semibold">${notesList.length} segment note(s) / skipped segments: click to expand</summary>
            <ul class="list-disc pl-5 mt-1.5 space-y-0.5">${notesList.map(n => `<li>${esc(n)}</li>`).join("")}</ul>
          </details>`
       : "";
@@ -466,7 +466,7 @@
           <button onclick="ReviewMailer._sendList(${esc(JSON.stringify(segmentCodes))}, true, ${esc(JSON.stringify(targetId))})" class="px-2.5 py-1 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 font-semibold">Send again anyway</button>
         </div>`;
       }
-      if (window.showToast) showToast("Some segments were already sent today — choose Skip or Send again");
+      if (window.showToast) showToast("Some segments were already sent today: choose Skip or Send again");
       return;
     }
     if (!res.ok && !body.results) {
@@ -546,7 +546,7 @@
     if (!m) return;
     const ids = uniqueCallIds(m);
     const df = m.draftFields || {};
-    $("draft-modal-title").innerText = `Email Draft Preview — ${m.segment}`;
+    $("draft-modal-title").innerText = `Email Draft Preview: ${m.segment}`;
     const badge = $("draft-modal-badge");
     badge.className = `px-2 py-0.5 rounded-md text-[10px] font-bold ${m.sent ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"}`;
     badge.innerText = m.sent ? "Sent ✓" : m.custom ? "Edited · Ready" : "Ready to send";
@@ -796,7 +796,7 @@
     const bundle = R.templateBundle || { default: R.template || R.templateDefaults, bySegment: {} };
     const customCount = Object.keys(bundle.bySegment || {}).length;
     const opts = templateScopeOptions();
-    sel.innerHTML = `<option value="all">All segments (applies to every segment)${customCount ? ` — ${customCount} custom` : ""}</option>` +
+    sel.innerHTML = `<option value="all">All segments (applies to every segment)${customCount ? `: ${customCount} custom` : ""}</option>` +
       opts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}${o.custom ? " ★ Custom" : ""}</option>`).join("");
     const targetNorm = tplNormKey(selectedScope);
     let matched = "all";
@@ -824,7 +824,7 @@
       badge.innerText = "Custom format for this segment (click Reset default to inherit All segments)";
     } else {
       badge.className = "text-[11px] font-semibold text-slate-600";
-      badge.innerText = "Currently using the \"All segments\" format — editing here customizes only this segment";
+      badge.innerText = "Currently using the \"All segments\" format: editing here customizes only this segment";
     }
   }
 
@@ -881,7 +881,7 @@
     if (!R.persistent && R.templateSource === "saved_temporary") {
       setTplMsg("Saved on server & this browser. For permanent cross-device sharing, set STATE_GIST_ID + GITHUB_STATE_TOKEN (or Copy for Render) in Render.", "warn");
     } else if (R.persistent) {
-      setTplMsg("Saved permanently — shared across all devices and restarts.", "ok");
+      setTplMsg("Saved permanently: shared across all devices and restarts.", "ok");
     }
     $("review-template-modal").classList.remove("hidden");
   }
@@ -937,7 +937,7 @@
     const json = JSON.stringify(R.templateBundle || { default: readTemplateForm(), bySegment: {} });
     try {
       await navigator.clipboard.writeText(json);
-      setTplMsg("Copied REVIEW_EMAIL_TEMPLATE JSON — paste into Render Environment to persist across restarts.", "ok");
+      setTplMsg("Copied REVIEW_EMAIL_TEMPLATE JSON: paste into Render Environment to persist across restarts.", "ok");
     } catch {
       setTplMsg(json, "warn");
     }
@@ -1048,10 +1048,10 @@
     const envVal = list.map(q => `${q.name}, ${q.email}, ${q.segments.join("; ")}`).join(" | ");
     try {
       await navigator.clipboard.writeText(envVal);
-      setMsg("Copied QA_RECIPIENTS value — paste into Render -> Environment -> QA_RECIPIENTS so it persists for all users.", "ok");
+      setMsg("Copied QA_RECIPIENTS value: paste into Render -> Environment -> QA_RECIPIENTS so it persists for all users.", "ok");
     } catch {
       $("qa-list-text").value = envVal;
-      setMsg("Generated QA_RECIPIENTS value in the box above — copy and paste into Render Environment.", "warn");
+      setMsg("Generated QA_RECIPIENTS value in the box above: copy and paste into Render Environment.", "warn");
     }
   }
 

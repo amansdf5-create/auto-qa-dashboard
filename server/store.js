@@ -58,6 +58,11 @@ function isPersistent() {
 
 // Snapshot kept in memory when a remote backend is active
 let remoteSnapshot = {};
+// Until the remote copy has been read, pushing would overwrite it with only the files
+// written since boot (wiping the QA mapping, Gmail token, logs...). So pushes wait for it.
+let hydrated = false;
+let hydrateRetry = null;
+const writtenSinceBoot = new Set();
 let flushChain = Promise.resolve();
 let flushTimer = null;
 let pendingFlush = false;
@@ -88,7 +93,8 @@ async function fetchRemoteSnapshot(cfg) {
     if (!res.ok) throw new Error(`Upstash Redis read failed (HTTP ${res.status})`);
     const body = await res.json();
     if (!body || !body.result) return {};
-    const parsed = JSON.parse(body.result);
+    let parsed = JSON.parse(body.result);
+    if (typeof parsed === "string") parsed = JSON.parse(parsed); // values saved by the earlier double-encoding bug
     return parsed && typeof parsed === "object" ? parsed : {};
   }
   return null;
@@ -119,7 +125,7 @@ async function pushRemoteSnapshot(cfg, snapshot) {
         Authorization: `Bearer ${cfg.token}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify(content),
+      body: content, // Upstash stores the raw request body as the value
       signal: AbortSignal.timeout(10000)
     });
     if (!res.ok) throw new Error(`Upstash Redis write failed (HTTP ${res.status})`);
@@ -149,6 +155,7 @@ function flush() {
   const cfg = remoteConfig();
   if (!cfg) return Promise.resolve();
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  if (!hydrated) { scheduleHydrateRetry(); return flushChain; } // pendingFlush stays set
   if (!pendingFlush) return flushChain;
   pendingFlush = false;
   const snap = JSON.parse(JSON.stringify(remoteSnapshot));
@@ -158,30 +165,59 @@ function flush() {
   return flushChain;
 }
 
+// Merge the remote copy under anything written locally since boot (local edits win).
+function applyRemote(data) {
+  let restored = 0;
+  const merged = { ...data };
+  for (const name of writtenSinceBoot) {
+    if (Object.prototype.hasOwnProperty.call(remoteSnapshot, name)) merged[name] = remoteSnapshot[name];
+    else delete merged[name]; // removed locally since boot
+  }
+  for (const [name, value] of Object.entries(merged)) {
+    if (!REMOTE_FILES.has(name) || writtenSinceBoot.has(name)) continue;
+    try { writeLocalAtomic(name, value); restored++; } catch (e) { console.error(`[Store] Could not hydrate ${name}: ${e.message}`); }
+  }
+  remoteSnapshot = merged;
+  hydrated = true;
+  return restored;
+}
+
+function scheduleHydrateRetry(delayMs = 30 * 1000) {
+  if (hydrated || hydrateRetry) return;
+  hydrateRetry = setTimeout(async () => {
+    hydrateRetry = null;
+    const cfg = remoteConfig();
+    if (!cfg || hydrated) return;
+    try {
+      const data = await fetchRemoteSnapshot(cfg);
+      const restored = applyRemote(data && typeof data === "object" ? data : {});
+      console.log(`[Store] Remote state reachable again: restored ${restored} file(s) from ${cfg.type}.`);
+      if (pendingFlush) flush();
+    } catch (e) {
+      console.error(`[Store] Remote state still unreachable (${cfg.type}): ${e.message}. Not saving remotely until it is.`);
+      scheduleHydrateRetry(Math.min(delayMs * 2, 10 * 60 * 1000));
+    }
+  }, delayMs);
+  if (hydrateRetry.unref) hydrateRetry.unref();
+}
+
 async function init() {
   const cfg = remoteConfig();
   if (!cfg) return { mode: persistenceMode(), restored: 0 };
-  try {
-    const data = await fetchRemoteSnapshot(cfg);
-    if (data && typeof data === "object") {
-      remoteSnapshot = { ...data };
-      let restored = 0;
-      for (const [name, value] of Object.entries(remoteSnapshot)) {
-        if (!REMOTE_FILES.has(name)) continue;
-        try {
-          writeLocalAtomic(name, value);
-          restored++;
-        } catch (e) {
-          console.error(`[Store] Could not hydrate ${name}: ${e.message}`);
-        }
-      }
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const data = await fetchRemoteSnapshot(cfg);
+      const restored = applyRemote(data && typeof data === "object" ? data : {});
       console.log(`[Store] Hydrated ${restored} state file(s) from ${cfg.type}.`);
       return { mode: cfg.type, restored };
+    } catch (e) {
+      console.error(`[Store] Remote init attempt ${attempt} failed (${cfg.type}): ${e.message}`);
+      if (attempt < 3) await new Promise(r => setTimeout(r, 1500 * attempt));
     }
-  } catch (e) {
-    console.error(`[Store] Remote init failed (${cfg.type}): ${e.message}`);
   }
-  return { mode: cfg.type, restored: 0 };
+  console.error(`[Store] Starting without remote state; remote saves are paused until ${cfg.type} can be read.`);
+  scheduleHydrateRetry();
+  return { mode: cfg.type, restored: 0, degraded: true };
 }
 
 function readJson(name, fallback) {
@@ -199,6 +235,7 @@ function writeJson(name, value) {
     writeLocalAtomic(name, value);
     if (REMOTE_FILES.has(name) && remoteConfig()) {
       remoteSnapshot[name] = value;
+      writtenSinceBoot.add(name);
       scheduleRemoteFlush();
     }
     return true;
@@ -212,6 +249,7 @@ function remove(name) {
   try { fs.unlinkSync(path.join(DATA_DIR, name)); } catch (e) { /* already gone */ }
   if (REMOTE_FILES.has(name) && remoteConfig()) {
     delete remoteSnapshot[name];
+    writtenSinceBoot.add(name);
     scheduleRemoteFlush();
   }
 }
@@ -225,5 +263,6 @@ module.exports = {
   init,
   flush,
   persistenceMode,
+  remoteReady: () => !remoteConfig() || hydrated,
   get PERSISTENT() { return isPersistent(); }
 };

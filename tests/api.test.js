@@ -504,3 +504,23 @@ test("vertical accuracy report supports To/CC/BCC config, preview, manual send, 
     for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
   }
 });
+
+
+test("two Send clicks at the same moment send the email once", async () => {
+  const { startFakeSmtp } = require("./helpers/fakeSmtp");
+  const { cookie } = await login("admin-password-456");
+  await call("POST", "/api/review/recipients", { cookie, body: { recipients: [{ name: "Priya Shah", email: "priya@example.com", segments: ["O3 Male"] }] } });
+  const up = await uploadDump(cookie, REVIEW_DUMP.replace(/2026/g, "2026"), "race.csv");
+  const smtp = await startFakeSmtp({ password: "app-pass" });
+  Object.assign(process.env, { MAIL_FROM: "sender@traya.health", MAIL_TRANSPORT: "smtp", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_USER: "sender@traya.health", SMTP_PASS: "app-pass" });
+  try {
+    const pv = await call("POST", `/api/dump/${up.body.id}/review/preview`, { cookie, body: { date: "2026-11-29" } });
+    const code = pv.body.emails[0].segmentCode;
+    const [a, b] = await Promise.all([1, 2].map(() => call("POST", "/api/review/send", { cookie, body: { previewId: pv.body.previewId, segmentCode: code, force: true } })));
+    assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+    assert.equal(smtp.messages.length, 1);
+  } finally {
+    smtp.close();
+    for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
+  }
+});

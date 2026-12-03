@@ -16,6 +16,9 @@ const COMPACT_CACHE_FILE = process.env.CACHE_FILE ? path.resolve(process.env.CAC
 const SYNC_TIMEOUT_MS = 90 * 1000;
 const CSV_TIMEOUT_MS = 60 * 1000;
 const STALE_LOCK_MS = 15 * 60 * 1000;
+// sync_state.json can be restored from remote storage after a restart, but the downloaded
+// sheets are not; a sheet last synced before this boot is therefore treated as stale.
+const BOOT_AT = Date.now();
 const MAX_EXPORT_BYTES = 60 * 1024 * 1024;
 
 async function mapLimit(items, limit, fn) {
@@ -606,7 +609,7 @@ class CRMDataService {
     const sheets = this.liveSheetList().filter(s => {
       const st = this.syncState.sheets && this.syncState.sheets[s.id];
       const at = st && st.at ? Date.parse(st.at) || 0 : 0;
-      return !at || (now - at) >= maxAgeMs || st.status !== "ok";
+      return !at || at < BOOT_AT || (now - at) >= maxAgeMs || st.status !== "ok";
     });
     if (!sheets.length) return { success: true, skipped: true, syncedSheets: [], changedFiles: [] };
 

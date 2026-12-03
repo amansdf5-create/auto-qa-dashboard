@@ -133,6 +133,12 @@ function alreadySentAutomated(date) {
   return readLog().some(l => l.mode === "scheduled" && l.date === date && l.status === "sent");
 }
 
+// A failed scheduled send is retried at most every 10 minutes (the backup timer ticks every minute)
+function recentScheduledFailure(date, withinMs = 10 * 60 * 1000) {
+  const now = Date.now();
+  return readLog().some(l => l.mode === "scheduled" && l.date === date && l.status === "failed" && now - Date.parse(l.at) < withinMs);
+}
+
 function availableDates(dataService) {
   const map = new Map(); // date -> { calls, segs: Set }
   for (const seg of dataService.segments.values()) {
@@ -243,8 +249,8 @@ function draftVerticalEmail(report, { senderName = "" } = {}) {
   const sign = senderName ? `Thanks,\n${senderName}` : "Thanks,\nTraya Auto QA";
   const fmtR = v => (v === null || v === undefined ? "N/A" : `${Number(v).toFixed(1)}%`);
   const subject = report.totalCalls > 0
-    ? `Daily Vertical Accuracy Report — ${report.prettyDate} (${report.totalCalls} audits, ${report.segmentsWithFailures} segment${report.segmentsWithFailures === 1 ? "" : "s"} with failures)`
-    : `Daily Vertical Accuracy Report — ${report.prettyDate} (0 daily audits)`;
+    ? `Daily Vertical Accuracy Report: ${report.prettyDate} (${report.totalCalls} audits, ${report.segmentsWithFailures} segment${report.segmentsWithFailures === 1 ? "" : "s"} with failures)`
+    : `Daily Vertical Accuracy Report: ${report.prettyDate} (0 daily audits)`;
 
   const textLines = [
     `Daily Vertical Accuracy Report (${report.prettyDate}, IST)`,
@@ -321,7 +327,7 @@ function draftVerticalEmail(report, { senderName = "" } = {}) {
   const html = `<!DOCTYPE html><html><body style="margin:0;padding:18px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;background:#f8fafc;font-size:13px;line-height:1.45;">
   <div style="max-width:920px;margin:0 auto;">
     <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:16px 18px;margin-bottom:16px;">
-      <div style="font-size:16px;font-weight:700;color:#0f172a;">Daily Vertical Accuracy Report — ${escHtml(report.prettyDate)}</div>
+      <div style="font-size:16px;font-weight:700;color:#0f172a;">Daily Vertical Accuracy Report: ${escHtml(report.prettyDate)}</div>
       <div style="font-size:12px;color:#475569;margin-top:4px;">
         <strong>${report.totalCalls}</strong> daily audits across <strong>${report.segmentsWithAudits}</strong> segment(s) &middot;
         Overall Recall: <strong>${fmtR(report.overallRecall)}</strong> &middot;
@@ -407,6 +413,7 @@ async function runScheduledReport({ dataService, syncBeforeSend = true, force = 
     const today = istToday();
     if (!force && !cfg.schedule.enabled) return { ok: true, skipped: true, reason: "schedule_disabled", date: today };
     if (!force && alreadySentAutomated(today)) return { ok: true, skipped: true, reason: "already_sent_today", date: today };
+    if (!force && recentScheduledFailure(today)) return { ok: true, skipped: true, reason: "recent_failure_retry_later", date: today };
     if (!cfg.recipients.length) return { ok: true, skipped: true, reason: "no_recipients", date: today };
     if (!mailer.status().ready) return { ok: true, skipped: true, reason: "mailer_not_ready", date: today };
 

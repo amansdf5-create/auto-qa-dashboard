@@ -9,6 +9,7 @@
     sort: { key: "failPct", dir: -1 },
     level: "calls",    // "calls" (one rolled-up verdict per call) or "checks" (summed sub-parameter checks)
     search: "",
+    showEmpty: false,  // show parameters with no data under the current filter
     busy: false
   };
 
@@ -241,15 +242,23 @@
     }).join("") + `<th class="py-2.5 px-2.5 text-left min-w-[140px]">Split</th>`;
 
     const q = S.search.toLowerCase();
-    const rows = S.summary.parameters
-      .map(rowView)
+    // A parameter with no Pass, Fail, NA or Null under the current filter does not belong to the
+    // selected segment(s): hide it unless the user asks to see all.
+    const hasData = p => (p.pass || 0) + (p.fail || 0) + (p.na || 0) + (p.null || 0) > 0;
+    const all = S.summary.parameters.map(rowView);
+    const withData = all.filter(hasData);
+    const hiddenEmpty = all.length - withData.length;
+    const rows = (S.showEmpty ? all : withData)
       .filter(p => !q || p.name.toLowerCase().includes(q))
       .sort((a, b) => {
         const k = S.sort.key, x = a[k], y = b[k];
         if (typeof x === "string") return S.sort.dir * x.localeCompare(y);
         return S.sort.dir * ((x === null ? -1 : x) - (y === null ? -1 : y));
       });
-    $("dump-param-count").innerText = `${rows.length} of ${S.summary.parameters.length} parameters`;
+    const countEl = $("dump-param-count");
+    const shown = q ? `${rows.length} matching, ` : "";
+    countEl.innerHTML = `${shown}${withData.length} parameter${withData.length === 1 ? "" : "s"} with data for this filter` +
+      (hiddenEmpty ? ` · ${hiddenEmpty} with no data ${S.showEmpty ? "shown" : "hidden"} <button type="button" onclick="DumpAnalyzer.toggleEmpty()" class="ml-1 underline text-slate-700 hover:text-slate-900">${S.showEmpty ? "Hide them" : "Show all"}</button>` : "");
     const cell = (p, k) => {
       const v = p[k];
       if (k === "name") return `<td class="py-2 px-2.5 font-semibold text-slate-900 text-xs">${esc(v)}</td>`;
@@ -315,6 +324,11 @@
   // ---------------------------------------------------------------------------
   // Actions
   // ---------------------------------------------------------------------------
+  function toggleEmpty() {
+    S.showEmpty = !S.showEmpty;
+    renderParamTable();
+  }
+
   function sortBy(key) {
     S.sort = S.sort.key === key ? { key, dir: -S.sort.dir } : { key, dir: key === "name" ? 1 : -1 };
     renderParamTable();
@@ -351,5 +365,5 @@
   }
 
   document.addEventListener("DOMContentLoaded", init);
-  window.DumpAnalyzer = { pickFile, sortBy, exportCsv, clear, onShow, _state: S };
+  window.DumpAnalyzer = { pickFile, sortBy, toggleEmpty, exportCsv, clear, onShow, _state: S };
 })();

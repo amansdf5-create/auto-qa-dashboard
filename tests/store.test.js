@@ -65,7 +65,7 @@ test("Upstash Redis persistence hydrates on init and flushes updates", async () 
       return { ok: true, status: 200, json: async () => ({ result: stored }) };
     }
     if (url.includes("/set/")) {
-      stored = JSON.parse(opts.body);
+      stored = opts.body; // Upstash keeps the raw request body as the value
       return { ok: true, status: 200, json: async () => ({ result: "OK" }) };
     }
     return { ok: false, status: 404 };
