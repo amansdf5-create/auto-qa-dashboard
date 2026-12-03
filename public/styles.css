@@ -84,3 +84,83 @@ body {
 tr.table-row-hover:hover {
   background-color: #F8FAFC;
 }
+
+/* ==========================================================================
+   Design layer (December 2026): calmer palette, clearer hierarchy, readable
+   tables, consistent controls. Selectors are prefixed with `body` so they win
+   over the Tailwind CDN rules that load at runtime.
+   ========================================================================== */
+:root {
+  --ink-900: #0B1220;
+  --ink-700: #344054;
+  --ink-500: #667085;
+  --line: #E4E7EC;
+  --line-soft: #EEF1F5;
+  --canvas: #F4F6F9;
+  --brand: #0F766E;          /* teal: primary accent */
+  --brand-soft: #E6F4F2;
+  --focus: #14B8A6;
+  --radius-card: 14px;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-raised: 0 4px 12px rgba(16, 24, 40, 0.08);
+}
+
+body { background: var(--canvas); color: var(--ink-900); line-height: 1.5; font-feature-settings: "cv11", "ss01"; }
+
+/* Cards */
+:where(body .rounded-2xl.border) { border-radius: var(--radius-card); box-shadow: var(--shadow-card); transition: box-shadow 0.15s ease; }
+:where(body .rounded-2xl.border.bg-white:hover) { box-shadow: var(--shadow-raised); }
+body .shadow-xs { box-shadow: var(--shadow-card); }
+
+/* Sidebar: active item gets a teal accent bar */
+body aside { background: #FFFFFF; border-right-color: var(--line); }
+body aside nav a, body aside nav button { position: relative; border-radius: 10px; transition: background-color 0.12s ease, color 0.12s ease; }
+body aside nav .bg-\[\#E8F1F8\], body aside nav [aria-current="page"] { background: var(--brand-soft) !important; color: var(--ink-900) !important; }
+body aside nav .bg-\[\#E8F1F8\]::before, body aside nav [aria-current="page"]::before {
+  content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand);
+}
+
+/* Header: light glass bar */
+body header { background: rgba(255, 255, 255, 0.85); -webkit-backdrop-filter: saturate(160%) blur(8px); backdrop-filter: saturate(160%) blur(8px); border-bottom-color: var(--line); }
+
+/* Primary buttons: navy to teal accent on hover, consistent height */
+body button.bg-\[\#0F172A\] { min-height: 32px; border-radius: 10px; transition: background-color 0.12s ease, transform 0.06s ease; }
+body button.bg-\[\#0F172A\]:hover { background: var(--brand) !important; }
+body button:active { transform: translateY(0.5px); }
+body button:disabled { cursor: not-allowed; }
+
+/* Inputs and selects */
+body input[type="text"], body input[type="search"], body input[type="email"], body input[type="date"], body input[type="number"], body select, body textarea {
+  border-color: var(--line); transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+body input:focus, body select:focus, body textarea:focus { border-color: var(--brand) !important; box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.18) !important; outline: none; }
+
+/* Visible keyboard focus everywhere */
+body :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+
+/* Tables: sticky readable header, zebra rows, tabular numbers */
+body table { border-collapse: separate; border-spacing: 0; }
+body thead th {
+  background: #F9FAFB; color: var(--ink-500);
+  font-size: 11px; font-weight: 700; letter-spacing: 0.01em; border-bottom: 1px solid var(--line);
+}
+/* :where() keeps these at zero specificity so row colours set by the app (mismatch, warnings) still win */
+:where(body tbody tr:nth-child(even)) { background-color: #FBFCFD; }
+:where(body tbody tr:hover) > td { background-color: rgba(15, 118, 110, 0.045); }
+body td, body .tabular-nums { font-variant-numeric: tabular-nums; }
+body tbody td { border-bottom-color: var(--line-soft); }
+
+/* Larger hit areas for small table and chip buttons (at least 28 px tall) */
+:where(body table button, body button.px-2.py-0\.5, body button.px-1\.5) { min-height: 28px; }
+body input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--brand); cursor: pointer; }
+
+/* Badges and pills: softer, consistent */
+:where(body .rounded-md.border, body span.rounded-full) { line-height: 1.35; }
+
+/* Modals */
+body .fixed.inset-0 > div.bg-white { border-radius: 18px; box-shadow: 0 20px 48px rgba(16, 24, 40, 0.18); }
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  body *, body *::before, body *::after { transition: none !important; animation: none !important; }
+}

@@ -139,12 +139,12 @@
   // Rendering
   // ---------------------------------------------------------------------------
   function setStatus(text, kind) {
-    const cls = `text-[11px] mt-2 min-h-[16px] ${kind === "error" ? "text-rose-600" : "text-slate-500"}`;
+    const cls = `text-xs mt-2 min-h-[16px] ${kind === "error" ? "text-rose-600" : "text-slate-500"}`;
     const el = $("dump-status");
     if (el) { el.className = cls; el.innerText = text || ""; }
     const rel = $("review-upload-status");
     if (rel) {
-      rel.className = `text-[11px] ${kind === "error" ? "text-rose-600" : "text-slate-500"} ${text ? "" : "hidden"}`;
+      rel.className = `text-xs ${kind === "error" ? "text-rose-600" : "text-slate-500"} ${text ? "" : "hidden"}`;
       rel.innerText = text || "";
     }
   }
@@ -176,7 +176,7 @@
       ["Dates", m.dateRange ? `${m.dateRange.from} to ${m.dateRange.to}` : "No date column"],
       ["Processed", `${ms(u.clientTotalMs)} (server ${ms(u.timings.parseMs + u.timings.analyzeMs + u.timings.summarizeMs)})`]
     ];
-    $("dump-meta").innerHTML = chips.map(([k, v]) => `<div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-[#EAECF0] min-w-0"><div class="text-[10px] font-semibold text-slate-500">${esc(k)}</div><div class="text-[11px] font-bold text-slate-900 break-words">${esc(v)}</div></div>`).join("");
+    $("dump-meta").innerHTML = chips.map(([k, v]) => `<div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-[#EAECF0] min-w-0"><div class="text-[11px] font-semibold text-slate-500">${esc(k)}</div><div class="text-xs font-bold text-slate-900 break-words">${esc(v)}</div></div>`).join("");
     const notes = [...(m.warnings || [])];
     if (m.undatedCalls && m.dateRange) notes.push(`${fmt(m.undatedCalls)} call(s) have no readable date and are left out when a date filter is set.`);
     if (m.unmappedValues && m.unmappedValues.length) notes.push(`Text that is not Pass, Fail or NA is counted as Null: ${m.unmappedValues.slice(0, 6).map(x => `"${x.value}" (${fmt(x.count)})`).join(", ")}.`);
@@ -203,9 +203,9 @@
     $("dump-kpis").className = `grid grid-cols-2 md:grid-cols-4 ${kpis.length > 6 ? "xl:grid-cols-8" : "xl:grid-cols-6"} gap-3`;
     $("dump-kpis").innerHTML = kpis.map(([k, v, sub]) => `
       <div class="bg-white p-3.5 rounded-xl border border-[#EAECF0]">
-        <div class="text-[10px] font-bold text-slate-500 uppercase tracking-wider">${esc(k)}</div>
+        <div class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">${esc(k)}</div>
         <div class="text-lg font-bold text-slate-900 tabular-nums mt-0.5">${esc(v)}</div>
-        <div class="text-[10px] text-slate-500 mt-0.5">${esc(sub)}</div>
+        <div class="text-[11px] text-slate-500 mt-0.5">${esc(sub)}</div>
       </div>`).join("");
 
     renderParamTable();
@@ -262,16 +262,16 @@
     const cell = (p, k) => {
       const v = p[k];
       if (k === "name") return `<td class="py-2 px-2.5 font-semibold text-slate-900 text-xs">${esc(v)}</td>`;
-      if (k === "subParameters") return `<td class="py-2 px-2.5 text-right text-slate-500 text-[11px] tabular-nums">${v || "-"}</td>`;
-      if (k === "passPct") return `<td class="py-2 px-2.5 text-right text-[11px] tabular-nums font-semibold text-emerald-700">${pc(v)}</td>`;
+      if (k === "subParameters") return `<td class="py-2 px-2.5 text-right text-slate-500 text-xs tabular-nums">${v || "-"}</td>`;
+      if (k === "passPct") return `<td class="py-2 px-2.5 text-right text-xs tabular-nums font-semibold text-emerald-700">${pc(v)}</td>`;
       if (k === "failPct") {
         const tone = v === null ? "text-slate-400" : v >= 30 ? "text-rose-700" : v >= 15 ? "text-amber-700" : "text-slate-700";
-        return `<td class="py-2 px-2.5 text-right text-[11px] tabular-nums font-semibold ${tone}">${pc(v)}</td>`;
+        return `<td class="py-2 px-2.5 text-right text-xs tabular-nums font-semibold ${tone}">${pc(v)}</td>`;
       }
-      if (k === "naPct") return `<td class="py-2 px-2.5 text-right text-[11px] tabular-nums text-slate-600">${pc(v)}</td>`;
-      if (k === "passRateExNa") return `<td class="py-2 px-2.5 text-right text-[11px] tabular-nums font-semibold text-slate-900">${pc(v)}</td>`;
-      if (k === "avgScore") return `<td class="py-2 px-2.5 text-right text-[11px] tabular-nums text-slate-700">${v === null || v === undefined ? "-" : Number(v).toFixed(2)}</td>`;
-      return `<td class="py-2 px-2.5 text-right text-[11px] tabular-nums ${k === "null" ? "text-slate-500" : ""}">${fmt(v)}</td>`;
+      if (k === "naPct") return `<td class="py-2 px-2.5 text-right text-xs tabular-nums text-slate-600">${pc(v)}</td>`;
+      if (k === "passRateExNa") return `<td class="py-2 px-2.5 text-right text-xs tabular-nums font-semibold text-slate-900">${pc(v)}</td>`;
+      if (k === "avgScore") return `<td class="py-2 px-2.5 text-right text-xs tabular-nums text-slate-700">${v === null || v === undefined ? "-" : Number(v).toFixed(2)}</td>`;
+      return `<td class="py-2 px-2.5 text-right text-xs tabular-nums ${k === "null" ? "text-slate-500" : ""}">${fmt(v)}</td>`;
     };
     $("dump-param-body").innerHTML = rows.map(p => {
       const total = p.evaluated + (p.null || 0) || 1;
@@ -305,18 +305,18 @@
     $("dump-groups-body").innerHTML = s.groups.map(g => `
       <tr class="border-b border-slate-100">
         <td class="py-2 px-2.5 font-semibold text-slate-900 text-xs sticky left-0 bg-white whitespace-nowrap">${esc(g.key)}</td>
-        <td class="py-2 px-2 text-right text-[11px] tabular-nums">${fmt(g.calls)}</td>
-        <td class="py-2 px-2 text-right text-[11px] tabular-nums text-emerald-700 font-semibold">${pc(g.totals.passPct)}</td>
-        <td class="py-2 px-2 text-right text-[11px] tabular-nums text-rose-700 font-semibold">${pc(g.totals.failPct)}</td>
-        <td class="py-2 px-2 text-right text-[11px] tabular-nums">${pc(g.totals.naPct)}</td>
-        ${s.callLevel && s.callLevel.avgQaScore !== null ? `<td class="py-2 px-2 text-right text-[11px] tabular-nums">${fmt(g.avgQaScore)}</td>` : ""}
-        ${s.callLevel && s.callLevel.criticalFailPct !== null ? `<td class="py-2 px-2 text-right text-[11px] tabular-nums">${pc(g.criticalFailPct)}</td>` : ""}
+        <td class="py-2 px-2 text-right text-xs tabular-nums">${fmt(g.calls)}</td>
+        <td class="py-2 px-2 text-right text-xs tabular-nums text-emerald-700 font-semibold">${pc(g.totals.passPct)}</td>
+        <td class="py-2 px-2 text-right text-xs tabular-nums text-rose-700 font-semibold">${pc(g.totals.failPct)}</td>
+        <td class="py-2 px-2 text-right text-xs tabular-nums">${pc(g.totals.naPct)}</td>
+        ${s.callLevel && s.callLevel.avgQaScore !== null ? `<td class="py-2 px-2 text-right text-xs tabular-nums">${fmt(g.avgQaScore)}</td>` : ""}
+        ${s.callLevel && s.callLevel.criticalFailPct !== null ? `<td class="py-2 px-2 text-right text-xs tabular-nums">${pc(g.criticalFailPct)}</td>` : ""}
         ${top.map(t => {
           const [p, f, n] = g.byParameter[t.i];
           const ev = p + f + n;
           const v = ev ? (f / ev) * 100 : null;
           const bg = v === null ? "" : v >= 30 ? "bg-rose-50 text-rose-700" : v >= 15 ? "bg-amber-50 text-amber-800" : "text-slate-700";
-          return `<td class="py-2 px-2 text-right text-[11px] tabular-nums ${bg}" title="${esc(t.name)}: Pass ${p}, Fail ${f}, NA ${n}">${v === null ? "-" : v.toFixed(1) + "%"}</td>`;
+          return `<td class="py-2 px-2 text-right text-xs tabular-nums ${bg}" title="${esc(t.name)}: Pass ${p}, Fail ${f}, NA ${n}">${v === null ? "-" : v.toFixed(1) + "%"}</td>`;
         }).join("")}
       </tr>`).join("");
   }

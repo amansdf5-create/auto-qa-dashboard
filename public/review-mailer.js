@@ -101,7 +101,7 @@
         <div class="min-w-0 break-words">Active dump: <strong class="text-slate-900">${esc(upload.file.name)}</strong> · ${fmt(upload.meta.calls)} calls · ${esc(upload.meta.dateRange.from)} to ${esc(upload.meta.dateRange.to)}</div>
         <button onclick="switchView('dumps')" class="text-indigo-700 hover:underline font-semibold shrink-0 whitespace-nowrap">View in Parameter Summary →</button>`;
     }
-    $("review-output").innerHTML = `<p class="text-[11px] text-slate-500">Pick a day (and optional segment filter) and click Preview emails.</p>`;
+    $("review-output").innerHTML = `<p class="text-xs text-slate-500">Pick a day (and optional segment filter) and click Preview emails.</p>`;
     const res = await api(`/api/dump/${encodeURIComponent(dumpId)}/review/days`);
     if (!res.ok) return;
     const { days = [], segments = [] } = await res.json();
@@ -124,17 +124,17 @@
     const prevReady = R.preview && R.preview.mail ? R.preview.mail.ready : null;
     if (R.preview) R.preview.mail = st;
     const via = { gmail_oauth: "Gmail (signed in)", gmail_api: "Gmail API", smtp: "Gmail SMTP" }[st.transport] || st.transport;
-    const btn = "ml-2 px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold inline-block";
+    const btn = "ml-2 px-2 py-0.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold inline-block";
     if (st.transport === "gmail_oauth") {
       const persistHint = st.ready && !st.persistent
-        ? `<div class="text-[10px] text-amber-700 mt-1">Temporary disk: connection will reset when Render restarts unless <code>STATE_GIST_ID</code> + <code>GITHUB_STATE_TOKEN</code> (or <code>UPSTASH_REDIS_REST_URL</code> / <code>GMAIL_TOKEN_ENC</code> / <code>DATA_DIR</code>) is set on Render.</div>`
+        ? `<div class="text-[11px] text-amber-700 mt-1">Temporary disk: connection will reset when Render restarts unless <code>STATE_GIST_ID</code> + <code>GITHUB_STATE_TOKEN</code> (or <code>UPSTASH_REDIS_REST_URL</code> / <code>GMAIL_TOKEN_ENC</code> / <code>DATA_DIR</code>) is set on Render.</div>`
         : st.ready && st.persistent
-          ? `<div class="text-[10px] text-emerald-700 mt-0.5">Saved permanently: stays connected across restarts and all devices.</div>`
+          ? `<div class="text-[11px] text-emerald-700 mt-0.5">Saved permanently: stays connected across restarts and all devices.</div>`
           : "";
       $("review-mail-status").innerHTML = st.ready
         ? `Sends from <strong>${esc(st.from)}</strong> via ${via} <a href="/api/review/oauth/start" class="${btn}">Reconnect</a><button onclick="ReviewMailer.disconnectGmail(this)" class="${btn}">Disconnect</button>${persistHint}`
         : `<span class="text-amber-700 font-semibold">Gmail OAuth client ready: click Connect Gmail to sign in${st.from ? ` as <strong>${esc(st.from)}</strong>` : ""}.</span> <a href="/api/review/oauth/start" class="${btn} border-indigo-300 text-indigo-700 bg-indigo-50 hover:bg-indigo-100">Connect Gmail</a>
-           <div class="text-[10px] text-slate-500 mt-1 break-all">Redirect URI required in Google Cloud Console: <code>${esc(st.redirectUri)}</code></div>`;
+           <div class="text-[11px] text-slate-500 mt-1 break-all">Redirect URI required in Google Cloud Console: <code>${esc(st.redirectUri)}</code></div>`;
     } else {
       $("review-mail-status").innerHTML = st.ready
         ? `Sends from <strong>${esc(st.from)}</strong> via ${via}`
@@ -206,7 +206,7 @@
   async function preview() {
     if (!R.dumpId) return;
     const out = $("review-output");
-    out.innerHTML = `<p class="text-[11px] text-slate-500">Preparing emails...</p>`;
+    out.innerHTML = `<p class="text-xs text-slate-500">Preparing emails...</p>`;
     R.confirmAll = false;
     const seg = $("review-segment") ? $("review-segment").value : "";
     const t0 = performance.now();
@@ -220,7 +220,7 @@
       })
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) { out.innerHTML = `<p class="text-[11px] text-rose-600">${esc(body.error || `Preview failed (HTTP ${res.status})`)}</p>`; return; }
+    if (!res.ok) { out.innerHTML = `<p class="text-xs text-rose-600">${esc(body.error || `Preview failed (HTTP ${res.status})`)}</p>`; return; }
     R.preview = body;
     R.previewSeg = "";
     R.preview.clientMs = performance.now() - t0;
@@ -255,7 +255,7 @@
     const isPerCall = df.tableMode === "per_call";
     return `
       <div class="overflow-x-auto">
-        <table class="w-full text-left border-collapse text-[11px]">
+        <table class="w-full text-left border-collapse text-xs">
           <thead>
             <tr class="text-slate-700">
               ${headers.map(h => `<th class="border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-semibold">${esc(h)}</th>`).join("")}
@@ -265,7 +265,7 @@
             ${rows.map(g => `
               <tr class="align-top bg-white">
                 <td class="border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-900">${esc(g.parameter)}</td>
-                <td class="border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] text-slate-800">${(g.callIds || []).map(esc).join("<br>")}</td>
+                <td class="border border-slate-200 px-2.5 py-1.5 font-mono text-xs text-slate-800">${(g.callIds || []).map(esc).join("<br>")}</td>
                 <td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">${esc(g.segment)}</td>
                 ${isPerCall ? `<td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">${esc(g.agent || "-")}</td>` : ""}
                 <td class="border border-slate-200 px-2.5 py-1.5 whitespace-nowrap">${esc(g.qaName)}${!isPerCall && g.callIds ? ` (${fmt(g.callIds.length)})` : ""}</td>
@@ -282,7 +282,7 @@
     if (df) {
       return `
         <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs text-slate-800 leading-relaxed">
-          ${fromAddr ? `<div class="text-[11px] text-slate-500 border-b border-slate-100 pb-2"><strong>From:</strong> ${esc(fromAddr)}<br><strong>To:</strong> ${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}<br><strong>Subject:</strong> ${esc(m.subject)}</div>` : `<div class="text-[11px] text-slate-500 border-b border-slate-100 pb-2"><strong>Subject:</strong> ${esc(m.subject)}</div>`}
+          ${fromAddr ? `<div class="text-xs text-slate-500 border-b border-slate-100 pb-2"><strong>From:</strong> ${esc(fromAddr)}<br><strong>To:</strong> ${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}<br><strong>Subject:</strong> ${esc(m.subject)}</div>` : `<div class="text-xs text-slate-500 border-b border-slate-100 pb-2"><strong>Subject:</strong> ${esc(m.subject)}</div>`}
           ${df.greeting ? `<p>${nlHtml(df.greeting)}</p>` : ""}
           ${df.intro ? `<p>${nlHtml(df.intro)}</p>` : ""}
           ${df.ask ? `<p>${nlHtml(df.ask)}</p>` : ""}
@@ -318,14 +318,14 @@
     const totalVisCalls = visEmails.reduce((s, m) => s + m.calls, 0);
 
     const statusBanner = readyCount > 0
-      ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+      ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
            <div><strong>${readyCount} segment email${readyCount === 1 ? "" : "s"} ready to send</strong> (${fmt(p.emails.reduce((s, m) => s + m.calls, 0))} calls)${unmappedCount ? ` · <span class="text-emerald-800">${unmappedCount} unmapped segment(s) skipped automatically (not required)</span>` : ""}.</div>
            <div class="flex items-center gap-2">
              <button onclick="ReviewMailer.openTemplateEditor()" class="underline font-semibold text-emerald-900 hover:text-emerald-700">Edit email format</button>
              ${!p.mail.ready ? `<span class="text-amber-800 font-semibold">${p.mail.transport === "gmail_oauth" ? `Connect Gmail above to send` : `Configure server mail settings to send`}</span>` : ""}
            </div>
          </div>`
-      : `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+      : `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
            <div>No mapped segment has failed calls ready to email yet. Add at least 1 QA for any single segment: remaining unmapped segments will be skipped.</div>
            <button onclick="ReviewMailer.openQaList()" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 shrink-0">Open QA Mapping</button>
          </div>`;
@@ -333,7 +333,7 @@
     const notesList = [...(p.warnings || [])];
     for (const a of (p.alreadySent || [])) notesList.push(`${a.segment}: emails for ${p.date} were already sent ${a.sends} time(s). Sending again requires confirmation.`);
     const notesBlock = notesList.length
-      ? `<details class="border border-amber-200 bg-amber-50/50 rounded-xl px-3 py-2 text-[11px] text-amber-900">
+      ? `<details class="border border-amber-200 bg-amber-50/50 rounded-xl px-3 py-2 text-xs text-amber-900">
            <summary class="cursor-pointer font-semibold">${notesList.length} segment note(s) / skipped segments: click to expand</summary>
            <ul class="list-disc pl-5 mt-1.5 space-y-0.5">${notesList.map(n => `<li>${esc(n)}</li>`).join("")}</ul>
          </details>`
@@ -359,7 +359,7 @@
       <div class="flex flex-wrap items-center justify-between gap-3 pt-1 pb-2 border-b border-[#EAECF0]">
         <div class="flex flex-wrap items-center gap-2.5 min-w-0">
           <div class="flex items-center gap-1.5">
-            <label for="review-preview-filter" class="text-[11px] font-bold text-slate-600 whitespace-nowrap">Preview segment filter:</label>
+            <label for="review-preview-filter" class="text-xs font-bold text-slate-600 whitespace-nowrap">Preview segment filter:</label>
             <select id="review-preview-filter" onchange="ReviewMailer.setPreviewFilter(this.value)" class="px-2.5 py-1.5 border border-[#EAECF0] rounded-lg text-xs max-w-[260px]">${filterOpts}</select>
           </div>
           <span class="text-xs text-slate-600"><strong>${visEmails.length}</strong> email(s), <strong>${fmt(totalVisCalls)}</strong> calls <span class="text-slate-400">(${Math.round(p.clientMs)} ms)</span></span>
@@ -372,16 +372,16 @@
     const segHtml = visSegments.map(s => {
       const m = mailByCode.get(String(s.code || s.label));
       const badge = m && m.sent
-        ? `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">Sent ✓</span>`
+        ? `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold">Sent ✓</span>`
         : m
-          ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold">${m.custom ? "Edited · Ready" : "Ready"}</span>`
-          : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">Skipped (no QA)</span>`;
+          ? `<span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-bold">${m.custom ? "Edited · Ready" : "Ready"}</span>`
+          : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-semibold">Skipped (no QA)</span>`;
       const actions = m
         ? `<div class="flex flex-wrap items-center gap-1.5">
-             <button onclick="ReviewMailer.openDraft('${esc(codeKey(m))}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">Preview Draft &amp; Call IDs</button>
-             <button onclick="ReviewMailer.sendOne('${esc(codeKey(m))}', this)" ${p.mail.ready ? "" : "disabled"} class="px-2.5 py-1 rounded-lg ${m.sent ? "bg-slate-100 text-slate-600 border border-slate-200" : "bg-emerald-600 hover:bg-emerald-700 text-white"} text-[11px] font-bold disabled:opacity-50">${m.sent ? "Resend" : "Send email"}</button>
+             <button onclick="ReviewMailer.openDraft('${esc(codeKey(m))}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">Preview Draft &amp; Call IDs</button>
+             <button onclick="ReviewMailer.sendOne('${esc(codeKey(m))}', this)" ${p.mail.ready ? "" : "disabled"} class="px-2.5 py-1 rounded-lg ${m.sent ? "bg-slate-100 text-slate-600 border border-slate-200" : "bg-emerald-600 hover:bg-emerald-700 text-white"} text-xs font-bold disabled:opacity-50">${m.sent ? "Resend" : "Send email"}</button>
            </div>`
-        : `<button onclick="ReviewMailer.openQaList('${esc(s.label)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold">+ Map QA</button>`;
+        : `<button onclick="ReviewMailer.openQaList('${esc(s.label)}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">+ Map QA</button>`;
       return `
         <div class="border border-[#EAECF0] rounded-xl p-3 space-y-2 min-w-0">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -390,12 +390,12 @@
               ${badge}
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
-              <div class="text-[11px] text-slate-600">${fmt(s.calls)} calls, <strong>${fmt(s.failedCalls)}</strong> to review, ${s.qas.length} QA(s)</div>
+              <div class="text-xs text-slate-600">${fmt(s.calls)} calls, <strong>${fmt(s.failedCalls)}</strong> to review, ${s.qas.length} QA(s)</div>
               ${actions}
             </div>
           </div>
-          <div class="flex flex-wrap gap-1.5">${s.topParameters.map(t => `<span class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-100 text-[11px] text-rose-800">${esc(t.name)}: ${t.failPct}% (${fmt(t.fail)} of ${fmt(t.evaluated)})</span>`).join("") || '<span class="text-[11px] text-slate-500">No parameter qualified</span>'}</div>
-          ${s.qas.length ? `<div class="text-[11px] text-slate-600">Split: ${s.qas.map(q => `${esc(q.name)} ${fmt(q.calls)}`).join(", ")}</div>` : ""}
+          <div class="flex flex-wrap gap-1.5">${s.topParameters.map(t => `<span class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-100 text-xs text-rose-800">${esc(t.name)}: ${t.failPct}% (${fmt(t.fail)} of ${fmt(t.evaluated)})</span>`).join("") || '<span class="text-xs text-slate-500">No parameter qualified</span>'}</div>
+          ${s.qas.length ? `<div class="text-xs text-slate-600">Split: ${s.qas.map(q => `${esc(q.name)} ${fmt(q.calls)}`).join(", ")}</div>` : ""}
         </div>`;
     }).join("");
 
@@ -404,14 +404,14 @@
         <summary class="px-3.5 py-2.5 cursor-pointer bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
             <span class="font-bold text-slate-900">${esc(m.segment)}</span>
-            ${m.sent ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Sent ✓</span>` : ""}
-            ${m.custom ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">Custom draft</span>` : ""}
+            ${m.sent ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold">Sent ✓</span>` : ""}
+            ${m.custom ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">Custom draft</span>` : ""}
             <span class="text-slate-500 break-all">to ${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}</span>
             <span class="text-slate-700">${esc(m.subject)}</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0" onclick="event.stopPropagation()">
-            <button onclick="ReviewMailer.openDraft('${esc(codeKey(m))}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold">Full Draft (${fmt(m.calls)} IDs)</button>
-            <button onclick="ReviewMailer.sendOne('${esc(codeKey(m))}', this)" ${p.mail.ready ? "" : "disabled"} class="px-2.5 py-1 rounded-lg ${m.sent ? "bg-slate-200 text-slate-700" : "bg-emerald-600 hover:bg-emerald-700 text-white"} text-[11px] font-bold disabled:opacity-50">${m.sent ? "Resend" : `Send ${esc(m.segment)}`}</button>
+            <button onclick="ReviewMailer.openDraft('${esc(codeKey(m))}')" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold">Full Draft (${fmt(m.calls)} IDs)</button>
+            <button onclick="ReviewMailer.sendOne('${esc(codeKey(m))}', this)" ${p.mail.ready ? "" : "disabled"} class="px-2.5 py-1 rounded-lg ${m.sent ? "bg-slate-200 text-slate-700" : "bg-emerald-600 hover:bg-emerald-700 text-white"} text-xs font-bold disabled:opacity-50">${m.sent ? "Resend" : `Send ${esc(m.segment)}`}</button>
           </div>
         </summary>
         <div class="p-3.5 bg-slate-50/40 border-t border-[#EAECF0] space-y-2.5">
@@ -450,7 +450,7 @@
     } catch (err) {
       renderPreview();
       const outErr = $(targetId);
-      if (outErr) outErr.innerHTML = `<p class="text-[11px] text-rose-600">Network error while sending: ${esc(err.message)}</p>`;
+      if (outErr) outErr.innerHTML = `<p class="text-xs text-rose-600">Network error while sending: ${esc(err.message)}</p>`;
       return;
     }
 
@@ -460,7 +460,7 @@
       const unsentOnly = segmentCodes.filter(c => !dupeSet.has(String(c).toLowerCase()));
       const outDup = $(targetId);
       if (outDup) {
-        outDup.innerHTML = `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex flex-wrap items-center gap-2">
+        outDup.innerHTML = `<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center gap-2">
           <span>${esc(body.error)}</span>
           ${unsentOnly.length ? `<button onclick="ReviewMailer._sendList(${esc(JSON.stringify(unsentOnly))}, false, ${esc(JSON.stringify(targetId))})" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Send remaining ${unsentOnly.length} unsent</button>` : ""}
           <button onclick="ReviewMailer._sendList(${esc(JSON.stringify(segmentCodes))}, true, ${esc(JSON.stringify(targetId))})" class="px-2.5 py-1 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 text-amber-900 font-semibold">Send again anyway</button>
@@ -474,7 +474,7 @@
       const outFail = $(targetId);
       if (outFail) {
         const refreshBtn = res.status === 404 ? ` <button onclick="ReviewMailer.preview()" class="ml-2 px-2.5 py-0.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-semibold">Refresh preview</button>` : "";
-        outFail.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700 flex flex-wrap items-center gap-2"><span>${esc(body.error || `Send failed (HTTP ${res.status})`)}</span>${refreshBtn}</div>`;
+        outFail.innerHTML = `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex flex-wrap items-center gap-2"><span>${esc(body.error || `Send failed (HTTP ${res.status})`)}</span>${refreshBtn}</div>`;
       }
       return;
     }
@@ -488,7 +488,7 @@
     const outRes = $(targetId);
     if (outRes) {
       outRes.innerHTML = `
-        <div class="p-3 rounded-xl ${body.failed ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"} border text-[11px]">
+        <div class="p-3 rounded-xl ${body.failed ? "bg-amber-50 border-amber-200" : "bg-emerald-50 border-emerald-200"} border text-xs">
           <div class="font-bold mb-1">${fmt(body.sent)} sent, ${fmt(body.failed)} failed${body.remaining ? ` · ${fmt(body.remaining)} segment email(s) still ready` : ""}</div>
           ${(body.results || []).map(r => `<div>${r.status === "sent" ? "✓" : "✕"} ${esc(r.to)} (${esc(r.segment)}, ${fmt(r.calls)} calls)${r.error ? `: <span class="text-rose-700">${esc(r.error)}</span>` : ""}</div>`).join("")}
         </div>`;
@@ -548,7 +548,7 @@
     const df = m.draftFields || {};
     $("draft-modal-title").innerText = `Email Draft Preview: ${m.segment}`;
     const badge = $("draft-modal-badge");
-    badge.className = `px-2 py-0.5 rounded-md text-[10px] font-bold ${m.sent ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"}`;
+    badge.className = `px-2 py-0.5 rounded-md text-[11px] font-bold ${m.sent ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"}`;
     badge.innerText = m.sent ? "Sent ✓" : m.custom ? "Edited · Ready" : "Ready to send";
     $("draft-modal-meta").innerHTML = `To: <strong>${esc(m.to.map(t => `${t.name} <${t.email}>`).join(", "))}</strong> · ${fmt(m.calls)} call(s) (${fmt(ids.length)} unique Call IDs)`;
     const editToggle = $("draft-modal-edit-toggle");
@@ -559,25 +559,25 @@
         <div class="bg-white border border-[#EAECF0] rounded-xl p-4 space-y-3 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
             <span class="font-bold text-slate-800">Editing draft for ${esc(m.segment)} (only affects this email)</span>
-            ${m.custom ? `<button onclick="ReviewMailer.resetDraftEdit()" class="text-[11px] text-rose-700 hover:underline font-semibold">Reset to format default</button>` : ""}
+            ${m.custom ? `<button onclick="ReviewMailer.resetDraftEdit()" class="text-xs text-rose-700 hover:underline font-semibold">Reset to format default</button>` : ""}
           </div>
-          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Subject</label><input id="de-subject" type="text" maxlength="240" value="${esc(df.subject || m.subject)}" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">Subject</label><input id="de-subject" type="text" maxlength="240" value="${esc(df.subject || m.subject)}" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Greeting</label><input id="de-greeting" type="text" maxlength="120" value="${esc(df.greeting || "")}" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></div>
-            <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Table layout</label>
+            <div><label class="block text-xs font-bold text-slate-700 mb-1">Greeting</label><input id="de-greeting" type="text" maxlength="120" value="${esc(df.greeting || "")}" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg"></div>
+            <div><label class="block text-xs font-bold text-slate-700 mb-1">Table layout</label>
               <select id="de-table-mode" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg bg-white">
                 <option value="grouped" ${df.tableMode !== "per_call" ? "selected" : ""}>Grouped by Parameter &amp; QA</option>
                 <option value="per_call" ${df.tableMode === "per_call" ? "selected" : ""}>One row per Call (with Agent)</option>
               </select></div>
           </div>
-          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Opening paragraph</label><textarea id="de-intro" rows="2" maxlength="1200" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.intro || "")}</textarea></div>
-          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Instructions / Ask</label><textarea id="de-ask" rows="2" maxlength="1200" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.ask || "")}</textarea></div>
-          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Additional highlighted note (optional)</label><textarea id="de-note" rows="2" maxlength="800" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.note || "")}</textarea></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">Opening paragraph</label><textarea id="de-intro" rows="2" maxlength="1200" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.intro || "")}</textarea></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">Instructions / Ask</label><textarea id="de-ask" rows="2" maxlength="1200" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.ask || "")}</textarea></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">Additional highlighted note (optional)</label><textarea id="de-note" rows="2" maxlength="800" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.note || "")}</textarea></div>
           <div class="flex flex-wrap gap-4">
             <label class="flex items-center gap-2 font-semibold text-slate-700"><input id="de-show-top" type="checkbox" ${df.showTopParameters !== false ? "checked" : ""}> Include Top Parameters summary</label>
             <label class="flex items-center gap-2 font-semibold text-slate-700"><input id="de-show-split" type="checkbox" ${df.showQaSplit !== false ? "checked" : ""}> Include Calls per QA split</label>
           </div>
-          <div><label class="block text-[11px] font-bold text-slate-700 mb-1">Closing &amp; Signature</label><textarea id="de-closing" rows="2" maxlength="240" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.closing || "")}</textarea></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">Closing &amp; Signature</label><textarea id="de-closing" rows="2" maxlength="240" class="w-full px-3 py-1.5 border border-[#EAECF0] rounded-lg">${esc(df.closing || "")}</textarea></div>
           <div class="flex justify-end gap-2 pt-1">
             <button onclick="ReviewMailer.toggleDraftEdit()" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold">Cancel</button>
             <button onclick="ReviewMailer.saveDraftEdit()" class="px-4 py-1.5 rounded-xl bg-[#0F172A] text-white text-xs font-bold">Apply changes to preview</button>
@@ -587,9 +587,9 @@
       $("draft-modal-body").innerHTML = `
         <div class="bg-white border border-[#EAECF0] rounded-xl p-3">
           <div class="flex items-center justify-between mb-1.5">
-            <span class="text-[11px] font-bold text-slate-700">Call IDs included in this email (${fmt(ids.length)})</span>
+            <span class="text-xs font-bold text-slate-700">Call IDs included in this email (${fmt(ids.length)})</span>
           </div>
-          <div class="font-mono text-[11px] text-slate-700 max-h-24 overflow-y-auto bg-slate-50 border border-slate-100 rounded-lg p-2 break-all">${ids.map(esc).join(", ") || "None"}</div>
+          <div class="font-mono text-xs text-slate-700 max-h-24 overflow-y-auto bg-slate-50 border border-slate-100 rounded-lg p-2 break-all">${ids.map(esc).join(", ") || "None"}</div>
         </div>
         ${renderDraftDocument(m, p.mail.from)}`;
     }
@@ -701,7 +701,7 @@
   function setTplMsg(text, tone) {
     const el = $("tpl-msg");
     if (!el) return;
-    el.className = `text-[11px] min-h-[16px] flex-1 ${tone === "error" ? "text-rose-600" : tone === "ok" ? "text-emerald-700" : "text-amber-700"}`;
+    el.className = `text-xs min-h-[16px] flex-1 ${tone === "error" ? "text-rose-600" : tone === "ok" ? "text-emerald-700" : "text-amber-700"}`;
     el.innerText = text || "";
   }
 
@@ -817,13 +817,13 @@
     const k = tplNormKey(R.templateScope);
     if (k === "all") {
       const n = Object.keys(bundle.bySegment || {}).length;
-      badge.className = "text-[11px] font-semibold text-indigo-700";
+      badge.className = "text-xs font-semibold text-indigo-700";
       badge.innerText = n ? `Saving updates ALL segments (replaces ${n} segment-specific override${n === 1 ? "" : "s"})` : "Shared format for every segment";
     } else if (bundle.bySegment && bundle.bySegment[k]) {
-      badge.className = "text-[11px] font-semibold text-amber-700";
+      badge.className = "text-xs font-semibold text-amber-700";
       badge.innerText = "Custom format for this segment (click Reset default to inherit All segments)";
     } else {
-      badge.className = "text-[11px] font-semibold text-slate-600";
+      badge.className = "text-xs font-semibold text-slate-600";
       badge.innerText = "Currently using the \"All segments\" format: editing here customizes only this segment";
     }
   }
@@ -843,7 +843,7 @@
     if (!bar) return;
     const vars = (R.templateVariables && R.templateVariables.length) ? R.templateVariables : DEFAULT_VARS;
     bar.innerHTML = vars.map(v =>
-      `<button type="button" onmousedown="event.preventDefault()" onclick="ReviewMailer.insertVariable('${esc(v.key)}')" title="${esc(v.desc)}" class="px-2 py-0.5 rounded-md bg-white border border-indigo-200 hover:bg-indigo-100 hover:border-indigo-300 text-[11px] font-mono text-indigo-900 transition">${esc(v.label)}</button>`
+      `<button type="button" onmousedown="event.preventDefault()" onclick="ReviewMailer.insertVariable('${esc(v.key)}')" title="${esc(v.desc)}" class="px-2 py-0.5 rounded-md bg-white border border-indigo-200 hover:bg-indigo-100 hover:border-indigo-300 text-xs font-mono text-indigo-900 transition">${esc(v.label)}</button>`
     ).join("");
   }
 
@@ -985,20 +985,20 @@
       <div data-seg="${i}" data-segname="${esc(normSeg(m.segment))}" class="border border-[#EAECF0] rounded-xl p-3">
         <div class="flex items-center justify-between mb-2">
           <div class="text-xs font-bold text-slate-900">${esc(m.segment)} <span class="font-normal text-slate-500">(${m.qas.filter(q => q.email).length} QA${m.qas.filter(q => q.email).length === 1 ? "" : "s"})</span></div>
-          <button onclick="ReviewMailer.addQa(${i})" class="px-2 py-0.5 rounded-md border border-slate-200 text-[11px] font-semibold hover:bg-slate-50">+ Add QA</button>
+          <button onclick="ReviewMailer.addQa(${i})" class="px-2 py-0.5 rounded-md border border-slate-200 text-xs font-semibold hover:bg-slate-50">+ Add QA</button>
         </div>
         ${m.qas.length ? m.qas.map((q, j) => `
           <div data-row="${j}" class="grid grid-cols-[1fr_1.4fr_auto] gap-2 mb-1.5">
             <input data-f="name" type="text" maxlength="80" placeholder="QA name" value="${esc(q.name)}" class="${input}">
             <input data-f="email" type="email" maxlength="120" placeholder="name@traya.health" value="${esc(q.email)}" class="${input}">
             <button onclick="ReviewMailer.removeQa(${i},${j})" class="px-2 text-slate-400 hover:text-rose-600 text-sm" aria-label="Remove">×</button>
-          </div>`).join("") : '<p class="text-[11px] text-slate-400">No QA yet. This segment is skipped unless you add a QA here.</p>'}
+          </div>`).join("") : '<p class="text-xs text-slate-400">No QA yet. This segment is skipped unless you add a QA here.</p>'}
       </div>`).join("");
   }
 
   function setMsg(text, tone) {
     const msg = $("qa-list-msg");
-    msg.className = `text-[11px] min-h-[16px] flex-1 min-w-[200px] ${tone === "error" ? "text-rose-600" : tone === "ok" ? "text-emerald-700" : "text-amber-700"}`;
+    msg.className = `text-xs min-h-[16px] flex-1 min-w-[200px] ${tone === "error" ? "text-rose-600" : tone === "ok" ? "text-emerald-700" : "text-amber-700"}`;
     msg.innerText = text || "";
   }
 
@@ -1102,7 +1102,7 @@
     }
     body.innerHTML = `
       <div class="overflow-x-auto border border-[#EAECF0] rounded-xl">
-        <table class="w-full text-left border-collapse text-[11px]">
+        <table class="w-full text-left border-collapse text-xs">
           <thead class="bg-slate-50 text-slate-600 border-b border-[#EAECF0]">
             <tr>
               <th class="px-3 py-2 font-semibold whitespace-nowrap">Sent at (IST)</th>
@@ -1123,9 +1123,9 @@
                 <td class="px-3 py-2 text-right tabular-nums text-slate-700">${fmt(r.calls)}</td>
                 <td class="px-3 py-2">
                   ${r.status === "sent"
-                    ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">Sent</span>`
-                    : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">Failed</span>`}
-                  ${r.error ? `<div class="text-[10px] text-rose-700 mt-1 break-words">${esc(r.error)}</div>` : ""}
+                    ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold">Sent</span>`
+                    : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[11px] font-bold">Failed</span>`}
+                  ${r.error ? `<div class="text-[11px] text-rose-700 mt-1 break-words">${esc(r.error)}</div>` : ""}
                 </td>
               </tr>`).join("")}
           </tbody>

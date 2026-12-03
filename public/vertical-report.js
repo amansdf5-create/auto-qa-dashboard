@@ -20,7 +20,7 @@
   function setMsg(text, tone = "info") {
     const el = $("vr-status-msg");
     if (!el) return;
-    el.className = `text-[11px] min-h-[16px] flex-1 ${tone === "error" ? "text-rose-600 font-semibold" : tone === "ok" ? "text-emerald-700 font-semibold" : "text-amber-700"}`;
+    el.className = `text-xs min-h-[16px] flex-1 ${tone === "error" ? "text-rose-600 font-semibold" : tone === "ok" ? "text-emerald-700 font-semibold" : "text-amber-700"}`;
     el.innerText = text || "";
   }
 
@@ -43,13 +43,13 @@
 
     const schBadge = sch.enabled
       ? (V.alreadySentToday
-          ? `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">Auto ${hh}:${mm} IST · Sent today ✓</span>`
-          : `<span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-bold">Auto ${hh}:${mm} IST · Active</span>`)
-      : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">Auto schedule paused</span>`;
+          ? `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold">Auto ${hh}:${mm} IST · Sent today ✓</span>`
+          : `<span class="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[11px] font-bold">Auto ${hh}:${mm} IST · Active</span>`)
+      : `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-semibold">Auto schedule paused</span>`;
 
     el.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="text-[11px] text-slate-700">${mailLine} <span class="mx-1 text-slate-300">|</span> ${persistLine}</div>
+        <div class="text-xs text-slate-700">${mailLine} <span class="mx-1 text-slate-300">|</span> ${persistLine}</div>
         <div>${schBadge}</div>
       </div>`;
   }
@@ -72,7 +72,7 @@
     const box = $("vr-recipients-list");
     if (!box) return;
     if (!V.recipients.length) {
-      box.innerHTML = `<p class="text-[11px] text-slate-500 py-2">No recipients added yet. Click <strong>+ Add person</strong> to add Direct (To), CC, or BCC recipients.</p>`;
+      box.innerHTML = `<p class="text-xs text-slate-500 py-2">No recipients added yet. Click <strong>+ Add person</strong> to add Direct (To), CC, or BCC recipients.</p>`;
       return;
     }
     const cls = "px-2.5 py-1.5 border border-[#EAECF0] rounded-lg text-xs bg-white";
@@ -155,12 +155,12 @@
     const el = $("vr-log-list");
     if (!el) return;
     if (!V.log.length) {
-      el.innerHTML = `<p class="text-[11px] text-slate-500">No vertical accuracy reports sent yet.</p>`;
+      el.innerHTML = `<p class="text-xs text-slate-500">No vertical accuracy reports sent yet.</p>`;
       return;
     }
     el.innerHTML = `
       <div class="overflow-x-auto border border-[#EAECF0] rounded-xl">
-        <table class="w-full text-left text-[11px]">
+        <table class="w-full text-left text-xs">
           <thead class="bg-slate-50 text-slate-600 border-b border-[#EAECF0]">
             <tr>
               <th class="px-2.5 py-1.5 font-semibold">Time (IST)</th>
@@ -178,7 +178,7 @@
               return `
                 <tr class="bg-white">
                   <td class="px-2.5 py-1.5 whitespace-nowrap text-slate-600">${esc(dt)}</td>
-                  <td class="px-2.5 py-1.5 whitespace-nowrap">${l.mode === "scheduled" ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">8 PM Auto</span>` : `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">Manual</span>`}</td>
+                  <td class="px-2.5 py-1.5 whitespace-nowrap">${l.mode === "scheduled" ? `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[11px] font-bold">8 PM Auto</span>` : `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">Manual</span>`}</td>
                   <td class="px-2.5 py-1.5 font-mono text-slate-700 whitespace-nowrap">${esc(l.date)}</td>
                   <td class="px-2.5 py-1.5 text-right tabular-nums">${fmt(l.totalCalls)}</td>
                   <td class="px-2.5 py-1.5 text-slate-600 break-all">${esc(rec || "-")}</td>
@@ -206,10 +206,10 @@
 
     const sideTable = (title, rows, key, headerCount, fn, warnAt, badAt) => `
       <div class="min-w-0">
-        <div class="text-[11px] font-bold text-slate-800 mb-1.5">${esc(title)}</div>
+        <div class="text-xs font-bold text-slate-800 mb-1.5">${esc(title)}</div>
         ${rows.length ? `
           <div class="overflow-x-auto border border-[#EAECF0] rounded-lg">
-            <table class="w-full text-left text-[11px]">
+            <table class="w-full text-left text-xs">
               <thead class="bg-slate-50 text-slate-600 border-b border-[#EAECF0]">
                 <tr>
                   <th class="px-2.5 py-1.5 font-semibold">Parameter</th>
@@ -231,16 +231,16 @@
               </tbody>
             </table>
           </div>
-        ` : `<div class="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">No ${key === "recall" ? "Recall" : "Specificity"} failures (100%)</div>`}
+        ` : `<div class="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">No ${key === "recall" ? "Recall" : "Specificity"} failures (100%)</div>`}
       </div>`;
 
     box.innerHTML = `
       <div class="bg-white border border-[#EAECF0] rounded-xl p-3.5 space-y-2 text-xs">
-        <div class="text-[11px] text-slate-600 border-b border-slate-100 pb-2 space-y-0.5">
+        <div class="text-xs text-slate-600 border-b border-slate-100 pb-2 space-y-0.5">
           <div><strong>Subject:</strong> <span class="text-slate-900">${esc(p.subject)}</span></div>
           <div><strong>To:</strong> ${esc(toList || "(none)")}${ccList ? ` · <strong>CC:</strong> ${esc(ccList)}` : ""}${bccList ? ` · <strong>BCC:</strong> ${esc(bccList)}` : ""}</div>
         </div>
-        <div class="flex flex-wrap gap-3 text-[11px] text-slate-700 pt-0.5">
+        <div class="flex flex-wrap gap-3 text-xs text-slate-700 pt-0.5">
           <span><strong>${fmt(r.totalCalls)}</strong> daily audits</span>
           <span><strong>${r.segmentsWithAudits}</strong> segment(s) audited</span>
           <span>Overall Recall: <strong>${fmtR(r.overallRecall)}</strong></span>
@@ -252,10 +252,10 @@
         <div class="border border-[#EAECF0] rounded-xl overflow-hidden bg-white">
           <div class="px-3.5 py-2 bg-[#0F172A] text-white text-xs font-bold flex flex-wrap items-center justify-between gap-2">
             <span>${esc(seg.name)}</span>
-            <span class="font-normal text-[11px] text-slate-300">${fmt(seg.dailyCalls)} daily audits · Recall ${fmtR(seg.overallRecall)} · Specificity ${fmtR(seg.overallSpecificity)}</span>
+            <span class="font-normal text-xs text-slate-300">${fmt(seg.dailyCalls)} daily audits · Recall ${fmtR(seg.overallRecall)} · Specificity ${fmtR(seg.overallSpecificity)}</span>
           </div>
           ${seg.dailyCalls === 0
-            ? `<p class="px-3.5 py-2.5 text-[11px] text-slate-500">No audits recorded for this segment on ${esc(r.prettyDate)}.</p>`
+            ? `<p class="px-3.5 py-2.5 text-xs text-slate-500">No audits recorded for this segment on ${esc(r.prettyDate)}.</p>`
             : `<div class="p-3 grid grid-cols-1 md:grid-cols-2 gap-3">
                  ${sideTable("Top 5 Low Recall", seg.lowRecall, "recall", "TP / FF", x => `${x.tp} / ${x.ff}`, 90, 75)}
                  ${sideTable("Top 5 Low Specificity", seg.lowSpecificity, "specificity", "TF / FP", x => `${x.tf} / ${x.fp}`, 80, 65)}
