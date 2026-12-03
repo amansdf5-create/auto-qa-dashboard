@@ -86,6 +86,10 @@ jobs:
             -PappVersionCode="${{ steps.ver.outputs.code }}"
           mkdir -p ../../dist
           cp app/build/outputs/apk/release/app-release.apk "../../dist/TrayaAutoQA-${{ steps.ver.outputs.name }}.apk"
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          "$SDK/build-tools/34.0.0/zipalign" -c -v 4 "../../dist/TrayaAutoQA-${{ steps.ver.outputs.name }}.apk"
+          "$SDK/build-tools/34.0.0/apksigner" verify --verbose --print-certs "../../dist/TrayaAutoQA-${{ steps.ver.outputs.name }}.apk"
+          "$SDK/build-tools/34.0.0/aapt2" dump badging "../../dist/TrayaAutoQA-${{ steps.ver.outputs.name }}.apk"
           ls -la ../../dist
 
       - uses: actions/upload-artifact@v4
