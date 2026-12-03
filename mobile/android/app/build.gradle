@@ -1,0 +1,52 @@
+plugins {
+    id "com.android.application"
+}
+
+def dashboardUrl = (project.findProperty("dashboardUrl") ?: "https://auto-qa-dashboard.onrender.com").toString().replaceAll('/+$', '')
+def dashboardHost = new URI(dashboardUrl).host
+
+android {
+    namespace "health.traya.autoqa"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "health.traya.autoqa"
+        minSdk 26
+        targetSdk 34
+        versionCode((project.findProperty("appVersionCode") ?: "1").toString().toInteger())
+        versionName((project.findProperty("appVersionName") ?: "1.0.0").toString())
+        buildConfigField "String", "DASHBOARD_URL", "\"${dashboardUrl}\""
+        buildConfigField "String", "DASHBOARD_HOST", "\"${dashboardHost}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    // Release signing comes from environment variables set by the GitHub workflow.
+    // Without them the release build is signed with the debug key (fine for testing, but updates
+    // must always be signed with the same key, so set up the real key before sharing the app).
+    signingConfigs {
+        release {
+            def ks = System.getenv("ANDROID_KEYSTORE_PATH")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv("ANDROID_KEYSTORE_PATH") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

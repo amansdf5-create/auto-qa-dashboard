@@ -1,0 +1,96 @@
+# Builds the Traya Auto QA Android app (.apk) and makes it downloadable.
+#
+# Run it: GitHub > Actions > "Android app (APK)" > Run workflow.
+#   - The .apk appears under the run's "Artifacts" (zip containing the .apk).
+#   - Pushing a tag like app-v1.0.1 also publishes it on the Releases page as a direct .apk download.
+#
+# Signing: set these repository secrets once (see mobile/README.md) so every build is signed with
+# the same key and phones accept updates:
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Without them the build is signed with a throwaway debug key (fine for a first test only).
+name: Android app (APK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dashboard_url:
+        description: "Dashboard address the app opens"
+        required: false
+        default: "https://auto-qa-dashboard.onrender.com"
+      version_name:
+        description: "Version shown in the app (for example 1.0.1)"
+        required: false
+        default: "1.0.0"
+  push:
+    tags:
+      - "app-v*"
+
+permissions:
+  contents: write   # only used to attach the .apk to a Release when a tag is pushed
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile/android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Work out version
+        id: ver
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then NAME="${GITHUB_REF_NAME#app-v}"; else NAME="${{ github.event.inputs.version_name || '1.0.0' }}"; fi
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          URL="${{ github.event.inputs.dashboard_url }}"; [ -z "$URL" ] && URL="https://auto-qa-dashboard.onrender.com"
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "Signing with the release key"
+          else
+            echo "::warning::No signing key secrets set: building with a debug key. Phones will not accept later updates over this build."
+          fi
+
+      - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease \
+            -PdashboardUrl="${{ steps.ver.outputs.url }}" \
+            -PappVersionName="${{ steps.ver.outputs.name }}" \
+            -PappVersionCode="${{ steps.ver.outputs.code }}"
+          mkdir -p ../../dist
+          cp app/build/outputs/apk/release/app-release.apk "../../dist/TrayaAutoQA-${{ steps.ver.outputs.name }}.apk"
+          ls -la ../../dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrayaAutoQA-${{ steps.ver.outputs.name }}-apk
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: Publish on Releases (tags only)
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          name: Traya Auto QA app ${{ steps.ver.outputs.name }}
+          body: Download the .apk on an Android phone and open it to install (allow installing from this source when asked).

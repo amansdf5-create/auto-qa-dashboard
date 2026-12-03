@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F1F4EF">
+  <title>Traya Auto QA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/mobile.css">
+</head>
+<body>
+  <!-- Login -->
+  <section id="screen-login" class="screen login hidden" aria-labelledby="login-title">
+    <div class="login-brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      </div>
+      <h1 id="login-title">Traya Auto QA</h1>
+      <p>Auto QA accuracy against manual audits, by segment.</p>
+    </div>
+    <form id="login-form" class="card login-card" autocomplete="on">
+      <label for="login-password" class="field-label">Password</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required class="input" placeholder="Enter your dashboard password">
+      <p id="login-error" class="error" role="alert"></p>
+      <button type="submit" class="btn btn-dark btn-block" id="login-submit">Sign in</button>
+    </form>
+  </section>
+
+  <!-- App -->
+  <div id="app" class="hidden">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow" id="top-eyebrow">Overview</p>
+        <h1 class="title" id="top-title">Accuracy</h1>
+      </div>
+      <button class="chip chip-segment" id="btn-segment" aria-haspopup="dialog" aria-label="Choose segment">
+        <span class="dot" aria-hidden="true"></span><span id="segment-name">Segment</span>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+    </header>
+
+    <nav class="periods" id="periods" aria-label="Period"></nav>
+
+    <main id="main" tabindex="-1">
+      <!-- Overview -->
+      <section id="tab-overview" class="tab" aria-label="Overview">
+        <article class="card card-hero" aria-label="Agreement">
+          <div class="hero-top">
+            <span class="hero-label">Agreement</span>
+            <span class="pill pill-ghost" id="hero-delta"></span>
+          </div>
+          <p class="hero-value"><span id="hero-acc">--</span><small>%</small></p>
+          <p class="hero-sub" id="hero-sub">Auto QA and manual audit verdicts that match</p>
+        </article>
+
+        <div class="grid-2">
+          <article class="card metric" id="card-recall">
+            <div class="metric-top"><span class="metric-label">Recall</span><span class="pill" id="recall-pill"></span></div>
+            <p class="metric-value"><span id="recall-val">--</span><small>%</small></p>
+            <p class="metric-sub">True pass ÷ (true pass + false fail)</p>
+          </article>
+          <article class="card metric" id="card-spec">
+            <div class="metric-top"><span class="metric-label">Specificity</span><span class="pill" id="spec-pill"></span></div>
+            <p class="metric-value"><span id="spec-val">--</span><small>%</small></p>
+            <p class="metric-sub">True fail ÷ (true fail + false pass)</p>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" id="trend-title">Agreement trend</h2>
+              <p class="card-sub" id="trend-sub">Last 8 weeks</p>
+            </div>
+            <span class="pill pill-soft" id="calls-count"></span>
+          </div>
+          <div class="bars" id="trend-bars" role="img" aria-label="Weekly agreement chart"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Needs attention</h2>
+              <p class="card-sub">Lowest recall or specificity</p>
+            </div>
+            <button class="link" data-goto="parameters">See all</button>
+          </div>
+          <ul class="list" id="attention-list"></ul>
+        </article>
+      </section>
+
+      <!-- Parameters -->
+      <section id="tab-parameters" class="tab hidden" aria-label="Parameters">
+        <div class="search">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <label for="param-search" class="sr-only">Search parameters</label>
+          <input id="param-search" type="search" class="input input-search" placeholder="Search parameters">
+        </div>
+        <div class="segmented" role="tablist" aria-label="Sort parameters">
+          <button role="tab" class="seg-btn active" data-sort="recall" aria-selected="true">Lowest recall</button>
+          <button role="tab" class="seg-btn" data-sort="spec" aria-selected="false">Lowest specificity</button>
+          <button role="tab" class="seg-btn" data-sort="name" aria-selected="false">A to Z</button>
+        </div>
+        <ul class="list list-cards" id="param-list"></ul>
+      </section>
+
+      <!-- Segments -->
+      <section id="tab-segments" class="tab hidden" aria-label="Segments">
+        <ul class="list list-cards" id="segment-list"></ul>
+      </section>
+
+      <!-- More -->
+      <section id="tab-more" class="tab hidden" aria-label="More">
+        <article class="card">
+          <h2 class="card-title">Data sync</h2>
+          <p class="card-sub" id="sync-text">Checking...</p>
+        </article>
+        <article class="card">
+          <h2 class="card-title">Full dashboard</h2>
+          <p class="card-sub">Parameter Summary uploads, daily fail review emails, QA mapping and the vertical report open in the full dashboard.</p>
+          <a class="btn btn-dark btn-block" href="/#dashboard" id="open-full">Open full dashboard</a>
+        </article>
+        <article class="card">
+          <h2 class="card-title">Account</h2>
+          <p class="card-sub" id="role-text"></p>
+          <button class="btn btn-light btn-block" id="btn-logout">Log out</button>
+        </article>
+        <p class="footnote">Transcript errors are excluded, as on the dashboard. Rates are calculated on Pass and Fail only.</p>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="Main">
+      <button class="tab-btn active" data-tab="overview" aria-current="page">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+        <span>Overview</span>
+      </button>
+      <button class="tab-btn" data-tab="parameters">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
+        <span>Parameters</span>
+      </button>
+      <button class="tab-btn" data-tab="segments">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><circle cx="16.5" cy="9.5" r="2.5"/><path d="M2.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5M14 15.2c2.6-.4 5 .8 6 3.8"/></svg>
+        <span>Segments</span>
+      </button>
+      <button class="tab-btn" data-tab="more">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+        <span>More</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Bottom sheet (segment picker, parameter details) -->
+  <div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
+  <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="sheet-title" class="card-title"></h2>
+      <button class="icon-btn" id="sheet-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div id="sheet-body"></div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="/mobile.js"></script>
+</body>
+</html>

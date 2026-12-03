@@ -709,7 +709,9 @@ class CRMDataService {
 
   _buildSegmentsList() {
     return [...this.segments.values()].map(seg => {
-      const t = confusion(seg.calls, seg.parameters.map(p => p.name));
+      // Same rule as the dashboard's default view and the mobile app: transcript errors excluded,
+      // so the sidebar percentage matches the segment's own numbers
+      const t = confusion(seg.calls, seg.parameters.map(p => p.name), { excludeErrors: true });
       const r = rates(t);
       return {
         id: seg.id,

@@ -193,9 +193,15 @@ app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 // Static client
 // ---------------------------------------------------------------------------
 const publicDir = path.join(__dirname, "..", "public");
+const MOBILE_CSP = CSP.replace(" 'unsafe-eval'", "");
+// Mobile app screens (opened by the Android app; also usable in a phone browser)
+app.get("/m", (req, res) => {
+  res.setHeader("Content-Security-Policy", MOBILE_CSP);
+  res.sendFile("m.html", { root: publicDir });
+});
 app.use(staticGzip(publicDir));
 app.use(express.static(publicDir, { maxAge: "5m" }));
-app.use((req, res) => res.sendFile(path.join(publicDir, "index.html")));
+app.use((req, res) => res.sendFile("index.html", { root: publicDir }));
 
 // ---------------------------------------------------------------------------
 // Background sync. On Render's free plan the server sleeps when idle and this timer

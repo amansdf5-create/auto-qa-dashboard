@@ -524,3 +524,11 @@ test("two Send clicks at the same moment send the email once", async () => {
     for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
   }
 });
+
+test("mobile app screen is served at /m with the same security headers", async () => {
+  const res = await fetch(base + "/m");
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") || "", /text\/html/);
+  assert.match(await res.text(), /mobile\.js/);
+  assert.ok(!/unsafe-eval/.test(res.headers.get("content-security-policy") || ""));
+});
