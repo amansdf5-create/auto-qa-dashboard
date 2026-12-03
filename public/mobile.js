@@ -29,6 +29,9 @@
     segments: [],
     segmentId: store.get("segment", ""),
     period: "all",
+    fromDate: "",
+    toDate: "",
+    showDates: false,
     tab: "overview",
     page: null,              // a Tools page shown on top of the Tools tab
     accView: "parameters",
@@ -146,31 +149,60 @@
       S.full[id] = await res.json();
     }
     const months = S.full[id].availableMonths || [];
-    if (S.period !== "all" && !months.some(m => m.key === S.period)) S.period = "all";
+    if (S.period !== "all" && S.period !== "custom" && !months.some(m => m.key === S.period)) S.period = "all";
+    const dated = (S.full[id].calls || []).map(c => c[1]).filter(Boolean).sort();
+    for (const inp of [$("mob-from"), $("mob-to")]) {
+      inp.min = dated[0] || "";
+      inp.max = dated[dated.length - 1] || "";
+    }
     S.callLimit = 40;
     renderPeriods();
+    syncPeriodsBar();
     recompute();
     if (S.tab === "accuracy" && S.accView === "pipeline") loadPipeline();
   }
 
   const weekOf = day => (day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : 3);
+  const hasCustomDates = () => Boolean(S.fromDate || S.toDate);
+  function customRangeText() {
+    if (S.fromDate && S.toDate && S.fromDate === S.toDate) return prettyDate(S.fromDate);
+    if (S.fromDate && S.toDate) return `${prettyDate(S.fromDate)} - ${prettyDate(S.toDate)}`;
+    if (S.fromDate) return `from ${prettyDate(S.fromDate)}`;
+    if (S.toDate) return `up to ${prettyDate(S.toDate)}`;
+    return "";
+  }
 
-  function compute(full, period) {
+  function compute(full, period, fromDate = "", toDate = "") {
     const params = full.parameters || [];
     const P = params.map(p => ({ name: p.name, tp: 0, tf: 0, ff: 0, fp: 0, tna: 0, fna: 0 }));
     const A = new Map();       // auditor -> counts
-    const buckets = new Map(); // month or week -> counts
-    const calls = [];
+    const buckets = new Map(); // day, week, or month -> counts
+    const custom = Boolean(fromDate || toDate);
+
+    // Filter matching calls first so custom date range can choose daily vs monthly trend cleanly
+    const matched = [];
+    const distinctDays = new Set();
+    for (const c of full.calls || []) {
+      const date = c[1];
+      if (custom) {
+        if (fromDate && (!date || date < fromDate)) continue;
+        if (toDate && (!date || date > toDate)) continue;
+      } else if (period !== "all" && (!date || date.slice(0, 7) !== period)) {
+        continue;
+      }
+      matched.push(c);
+      if (date) distinctDays.add(date);
+    }
+    const barMode = custom ? (distinctDays.size <= 14 ? "day" : "month") : (period === "all" ? "month" : "week");
+
     const bump = (key, which) => {
       let b = buckets.get(key);
       if (!b) { b = { tp: 0, tf: 0, ff: 0, fp: 0, calls: 0 }; buckets.set(key, b); }
       if (which) b[which]++; else b.calls++;
     };
-    for (const c of full.calls || []) {
+    for (const c of matched) {
       const date = c[1];
-      if (period !== "all" && (!date || date.slice(0, 7) !== period)) continue;
-      calls.push(c);
-      const bKey = !date ? null : period === "all" ? date.slice(0, 7) : `w${weekOf(Number(date.slice(8, 10)))}`;
+      const bKey = !date ? null : barMode === "day" ? date : barMode === "month" ? date.slice(0, 7) : `w${weekOf(Number(date.slice(8, 10)))}`;
       if (bKey) bump(bKey, null);
       let a = A.get(c[2]);
       if (!a) { a = { name: c[2], calls: 0, tp: 0, tf: 0, ff: 0, fp: 0, errors: 0 }; A.set(c[2], a); }
@@ -202,22 +234,23 @@
       .sort((x, y) => y.calls - x.calls);
     const bars = [...buckets.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([key, b]) => ({ key, calls: b.calls, acc: pct(b.tp + b.tf, b.tp + b.tf + b.ff + b.fp) }));
     return {
-      calls,
+      calls: matched,
+      barMode,
       acc: pct(T.tp + T.tf, T.tp + T.tf + T.ff + T.fp),
       recall: pct(T.tp, T.tp + T.ff),
       spec: pct(T.tf, T.tf + T.fp),
       params: P,
       auditors,
-      bars: period === "all" ? bars.slice(-8) : [0, 1, 2, 3].map(i => bars.find(b => b.key === `w${i}`) || { key: `w${i}`, calls: 0, acc: null })
+      bars: barMode === "week" ? [0, 1, 2, 3].map(i => bars.find(b => b.key === `w${i}`) || { key: `w${i}`, calls: 0, acc: null }) : bars.slice(-8)
     };
   }
 
   function recompute() {
     const full = S.full[S.segmentId];
     if (!full) return;
-    S.view = compute(full, S.period);
+    S.view = compute(full, S.period, S.fromDate, S.toDate);
     S.prev = null;
-    if (S.period !== "all") {
+    if (!hasCustomDates() && S.period !== "all") {
       const months = (full.availableMonths || []).map(m => m.key);
       const i = months.indexOf(S.period);
       if (i > 0) S.prev = { label: labelMonth(months[i - 1]), view: compute(full, months[i - 1]) };
@@ -233,8 +266,14 @@
 
   function renderPeriods() {
     const months = (S.full[S.segmentId] && S.full[S.segmentId].availableMonths) || [];
-    const items = [{ key: "all", label: "All time" }, ...months.slice().reverse().map(m => ({ key: m.key, label: m.label }))];
-    $("periods").innerHTML = items.map(p => `<button class="period ${p.key === S.period ? "active" : ""}" data-period="${esc(p.key)}" aria-pressed="${p.key === S.period}">${esc(p.label)}</button>`).join("");
+    const customOn = hasCustomDates();
+    const dateBtn = `<button class="period ${customOn ? "active" : ""}" id="btn-dates" data-dates="toggle" aria-expanded="${S.showDates}">${customOn ? `Dates: ${esc(customRangeText())}` : "Dates"}</button>`;
+    const monthBtns = [
+      `<button class="period ${!customOn && S.period === "all" ? "active" : ""}" data-period="all" aria-pressed="${!customOn && S.period === "all"}">All time</button>`,
+      dateBtn,
+      ...months.slice().reverse().map(m => `<button class="period ${!customOn && S.period === m.key ? "active" : ""}" data-period="${esc(m.key)}" aria-pressed="${!customOn && S.period === m.key}">${esc(m.label)}</button>`)
+    ];
+    $("periods").innerHTML = monthBtns.join("");
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -248,7 +287,8 @@
   function renderOverview() {
     const v = S.view;
     $("hero-acc").textContent = fmt2(v.acc);
-    $("hero-sub").textContent = `${fmtInt(v.calls.length)} audited calls${S.period === "all" ? ", all time" : `, ${labelMonth(S.period)}`}`;
+    const periodLabel = hasCustomDates() ? `, ${customRangeText()}` : (S.period === "all" ? ", all time" : `, ${labelMonth(S.period)}`);
+    $("hero-sub").textContent = `${fmtInt(v.calls.length)} audited calls${periodLabel}`;
     const d = $("hero-delta");
     if (S.prev && S.prev.view.acc !== null && v.acc !== null) {
       const diff = v.acc - S.prev.view.acc;
@@ -261,8 +301,12 @@
       $(pill).className = st.pillCls;
       $(pill).textContent = st.text;
     }
-    $("trend-title").textContent = S.period === "all" ? "Monthly agreement" : "Weekly agreement";
-    $("trend-sub").textContent = S.period === "all" ? "Last 8 months with audits" : `${labelMonth(S.period)}, weeks by day of month`;
+    $("trend-title").textContent = v.barMode === "day" ? "Daily agreement" : v.barMode === "week" ? "Weekly agreement" : "Monthly agreement";
+    $("trend-sub").textContent = v.barMode === "day"
+      ? (customRangeText() || "Daily breakdown")
+      : v.barMode === "week"
+        ? `${labelMonth(S.period)}, weeks by day of month`
+        : "Last 8 months with audits";
     $("calls-count").textContent = `${fmtInt(v.calls.length)} calls`;
     const vals = v.bars.map(b => b.acc).filter(x => x !== null);
     const lo = vals.length ? Math.max(0, Math.min(...vals) - 8) : 0;
@@ -270,7 +314,11 @@
     const weekLabels = ["1-7", "8-14", "15-21", "22+"];
     $("trend-bars").innerHTML = v.bars.length ? v.bars.map(b => {
       const h = b.acc === null ? 4 : Math.max(6, ((b.acc - lo) / (100 - lo)) * 100);
-      const label = S.period === "all" ? labelMonth(b.key).split(" ")[0] : weekLabels[Number(b.key.slice(1))];
+      const label = v.barMode === "day"
+        ? prettyDate(b.key).replace(/\s+\d{4}$/, "")
+        : v.barMode === "week"
+          ? weekLabels[Number(b.key.slice(1))]
+          : labelMonth(b.key).split(" ")[0];
       return `<div class="bar-col"><div class="bar ${b.acc !== null && b.acc === best ? "on" : ""}" style="height:${h.toFixed(1)}%">${b.acc !== null ? `<span class="bar-val">${fmt(b.acc)}</span>` : ""}</div><span class="bar-lab">${esc(label)}</span></div>`;
     }).join("") : `<p class="empty">No dated calls in this period</p>`;
     $("trend-bars").setAttribute("aria-label", v.bars.map(b => `${b.key}: ${fmt(b.acc)}%`).join(", "));
@@ -969,6 +1017,12 @@
 
   function show(sectionId) { for (const id of ALL_SECTIONS) $(id).classList.toggle("hidden", id !== sectionId); }
 
+  function syncPeriodsBar() {
+    const usesPeriod = !S.page && ["overview", "accuracy", "calls"].includes(S.tab) && !(S.tab === "accuracy" && S.accView === "pipeline");
+    $("periods").classList.toggle("hidden", !usesPeriod);
+    $("date-bar").classList.toggle("hidden", !(usesPeriod && S.showDates));
+  }
+
   function goTab(tab, { keepPage = false } = {}) {
     S.tab = tab;
     if (!keepPage) S.page = null;
@@ -982,7 +1036,7 @@
     $("top-title").textContent = TABS[tab][1];
     const usesSegment = ["overview", "accuracy", "calls"].includes(tab);
     $("btn-segment").classList.toggle("hidden", !usesSegment);
-    $("periods").classList.toggle("hidden", !(usesSegment && !(tab === "accuracy" && S.accView === "pipeline")));
+    syncPeriodsBar();
     show(`tab-${tab}`);
     if (tab === "accuracy" && S.accView === "pipeline") loadPipeline();
     if (tab === "more") { loadSync(); if (isAdmin()) loadMailStatus(); }
@@ -999,7 +1053,7 @@
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === "tools"));
     $("btn-back").classList.remove("hidden");
     $("btn-segment").classList.add("hidden");
-    $("periods").classList.add("hidden");
+    syncPeriodsBar();
     $("top-eyebrow").textContent = PAGES[page][0];
     $("top-title").textContent = PAGES[page][1];
     show(`page-${page}`);
@@ -1016,7 +1070,7 @@
     S.accView = view;
     document.querySelectorAll("[data-acc]").forEach(b => { const on = b.dataset.acc === view; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); });
     for (const v of ["parameters", "auditors", "pipeline"]) $(`acc-${v}`).classList.toggle("hidden", v !== view);
-    $("periods").classList.toggle("hidden", view === "pipeline");
+    syncPeriodsBar();
     if (view === "pipeline") loadPipeline();
   }
 
@@ -1037,7 +1091,15 @@
     if (d.tab) goTab(d.tab);
     else if (d.goto) goTab(d.goto);
     else if (d.page) goPage(d.page);
-    else if (d.period) { S.period = d.period; S.callLimit = 40; renderPeriods(); recompute(); }
+    else if (d.period) {
+      S.period = d.period; S.fromDate = ""; S.toDate = ""; S.showDates = false;
+      $("mob-from").value = ""; $("mob-to").value = ""; S.callLimit = 40;
+      renderPeriods(); syncPeriodsBar(); recompute();
+    }
+    else if (d.dates === "toggle") {
+      S.showDates = !S.showDates;
+      renderPeriods(); syncPeriodsBar();
+    }
     else if (d.param) paramSheet(d.param);
     else if (d.auditor !== undefined) auditorSheet(d.auditor);
     else if (d.auditorcalls !== undefined) { closeSheet(); $("call-search").value = d.auditorcalls; goTab("calls"); renderCalls(); }
@@ -1081,6 +1143,21 @@
   $("sheet-backdrop").addEventListener("click", closeSheet);
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
   $("param-search").addEventListener("input", renderParams);
+  const applyMobileDates = () => {
+    S.fromDate = $("mob-from").value || "";
+    S.toDate = $("mob-to").value || "";
+    S.period = hasCustomDates() ? "custom" : "all";
+    S.callLimit = 40;
+    renderPeriods();
+    recompute();
+  };
+  $("mob-from").addEventListener("change", applyMobileDates);
+  $("mob-to").addEventListener("change", applyMobileDates);
+  $("mob-date-clear").addEventListener("click", () => {
+    $("mob-from").value = ""; $("mob-to").value = "";
+    S.fromDate = ""; S.toDate = ""; S.period = "all"; S.showDates = false; S.callLimit = 40;
+    renderPeriods(); syncPeriodsBar(); recompute();
+  });
   let callTimer = null;
   $("call-search").addEventListener("input", () => { clearTimeout(callTimer); callTimer = setTimeout(() => { S.callLimit = 40; renderCalls(); }, 150); });
   $("calls-more").addEventListener("click", () => { S.callLimit += 40; renderCalls(); });

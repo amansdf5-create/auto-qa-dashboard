@@ -46,6 +46,13 @@
     </header>
 
     <nav class="periods" id="periods" aria-label="Period"></nav>
+    <div id="date-bar" class="date-bar hidden" aria-label="Date range filter">
+      <div class="date-inputs">
+        <label class="date-field"><span>From</span><input id="mob-from" type="date" class="input" aria-label="From date"></label>
+        <label class="date-field"><span>To</span><input id="mob-to" type="date" class="input" aria-label="To date"></label>
+        <button type="button" id="mob-date-clear" class="chip-sm">Clear</button>
+      </div>
+    </div>
 
     <main id="main" tabindex="-1">
       <!-- ================= Overview ================= -->
