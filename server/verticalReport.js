@@ -418,10 +418,25 @@ async function runScheduledReport({ dataService, syncBeforeSend = true, force = 
     if (!mailer.status().ready) return { ok: true, skipped: true, reason: "mailer_not_ready", date: today };
 
     if (syncBeforeSend) {
+      // A sync already running (the boot catch-up after Render wakes, or the scheduled sync job)
+      // used to make this call return at once, and the report went out with only the sheets
+      // loaded so far. Wait for it, then sync whatever is still stale.
       try {
-        await dataService.syncStaleSheets(10 * 60 * 1000);
+        await dataService.waitForSyncIdle(4 * 60 * 1000);
+        const r = await dataService.syncStaleSheets(10 * 60 * 1000);
+        if (r && r.reason === "sync_in_progress") {
+          await dataService.waitForSyncIdle(2 * 60 * 1000);
+          await dataService.syncStaleSheets(10 * 60 * 1000);
+        }
       } catch (e) {
         console.warn("[VerticalReport] Pre-send sync warning:", e.message);
+      }
+      const readiness = dataService.syncCompleteSinceBoot ? dataService.syncCompleteSinceBoot() : { ready: true, notReady: [] };
+      if (!readiness.ready && !force) {
+        const error = `Not sent: sheets not synced yet (${readiness.notReady.join(", ")}). Retrying.`;
+        appendLog({ at: new Date().toISOString(), date: today, mode: "scheduled", by: "scheduler", status: "waiting", error });
+        console.warn(`[VerticalReport] ${error}`);
+        throw Object.assign(new Error(error), { status: 503 });
       }
     }
     if (!force && alreadySentAutomated(today)) return { ok: true, skipped: true, reason: "already_sent_today", date: today };

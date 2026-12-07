@@ -600,6 +600,33 @@ class CRMDataService {
     }
   }
 
+  // True while a sync holds the lock (a lock older than STALE_LOCK_MS counts as abandoned)
+  isSyncing() {
+    return Boolean(this.syncing && Date.now() - this.syncing.startedAt < STALE_LOCK_MS);
+  }
+
+  // Waits for a running sync to finish; returns false if it is still running after timeoutMs
+  async waitForSyncIdle(timeoutMs = 4 * 60 * 1000, stepMs = 3000) {
+    const until = Date.now() + timeoutMs;
+    while (this.isSyncing()) {
+      if (Date.now() > until) return false;
+      await new Promise(r => setTimeout(r, stepMs));
+    }
+    return true;
+  }
+
+  // Every live sheet synced successfully since this boot, so every segment holds current data.
+  // After Render's free plan wakes up, segments fill in one sheet at a time; a report built
+  // before that finishes would silently leave segments out.
+  syncCompleteSinceBoot() {
+    const notReady = this.liveSheetList().filter(s => {
+      const st = this.syncState.sheets && this.syncState.sheets[s.id];
+      const at = st && st.at ? Date.parse(st.at) || 0 : 0;
+      return !st || st.status !== "ok" || at < BOOT_AT;
+    }).map(s => s.name);
+    return { ready: notReady.length === 0, notReady };
+  }
+
   // Sequential catch-up for sheets never checked or older than maxAgeMs (1 sheet at a time).
   async syncStaleSheets(maxAgeMs = 20 * 60 * 1000) {
     if (this.syncing && Date.now() - this.syncing.startedAt < STALE_LOCK_MS) {

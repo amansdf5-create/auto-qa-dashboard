@@ -148,3 +148,32 @@ test("runScheduledReport is idempotent per IST day and delivers To, CC, BCC via 
     for (const k of ["MAIL_FROM", "MAIL_FROM_NAME", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
   }
 });
+
+test("scheduled report waits for a running sync and never sends while sheets are not synced", async () => {
+  const ds = makeMockDataService();
+  let syncing = true, ready = false, syncCalls = 0;
+  ds.isSyncing = () => syncing;
+  ds.waitForSyncIdle = async () => { await new Promise(r => setTimeout(r, 50)); syncing = false; return true; };
+  ds.syncStaleSheets = async () => { syncCalls++; if (syncing) return { success: false, reason: "sync_in_progress" }; return { success: true, skipped: true }; };
+  ds.syncCompleteSinceBoot = () => (ready ? { ready: true, notReady: [] } : { ready: false, notReady: ["CRM Audit Sheet (O1 to O4)"] });
+  vr.saveConfig({ recipients: [{ name: "Lead", email: "lead@traya.health", type: "to" }], schedule: { enabled: true, hourIst: 20, minuteIst: 0 } });
+
+  const smtp = await startFakeSmtp({ password: "app-pass" });
+  Object.assign(process.env, { MAIL_FROM: "a@traya.health", MAIL_TRANSPORT: "smtp", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_USER: "a@traya.health", SMTP_PASS: "app-pass" });
+  try {
+    // Remove any earlier scheduled send for today so this run is not skipped
+    require("../server/store").writeJson("vertical_report_log.json", []);
+    await assert.rejects(vr.runScheduledReport({ dataService: ds }), err => err.status === 503 && /O1 to O4/.test(err.message));
+    assert.equal(smtp.messages.length, 0, "nothing is sent while a sheet is unsynced");
+    assert.equal(syncing, false, "it waited for the running sync");
+    assert.ok(syncCalls >= 1);
+
+    ready = true;
+    const sent = await vr.runScheduledReport({ dataService: ds });
+    assert.equal(sent.ok, true);
+    assert.equal(smtp.messages.length, 1, "sends once every sheet has synced (a waiting entry does not block the retry)");
+  } finally {
+    smtp.close();
+    for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];
+  }
+});
