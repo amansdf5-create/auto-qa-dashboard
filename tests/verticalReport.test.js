@@ -149,13 +149,13 @@ test("runScheduledReport is idempotent per IST day and delivers To, CC, BCC via 
   }
 });
 
-test("scheduled report waits for a running sync and never sends while sheets are not synced", async () => {
+test("scheduled report waits for a running sync, retries twice, then sends with a warning if a sheet still fails", async () => {
   const ds = makeMockDataService();
   let syncing = true, ready = false, syncCalls = 0;
   ds.isSyncing = () => syncing;
   ds.waitForSyncIdle = async () => { await new Promise(r => setTimeout(r, 50)); syncing = false; return true; };
   ds.syncStaleSheets = async () => { syncCalls++; if (syncing) return { success: false, reason: "sync_in_progress" }; return { success: true, skipped: true }; };
-  ds.syncCompleteSinceBoot = () => (ready ? { ready: true, notReady: [] } : { ready: false, notReady: ["CRM Audit Sheet (O1 to O4)"] });
+  ds.syncCompleteSinceBoot = () => (ready ? { ready: true, notReady: [], failed: [] } : { ready: false, notReady: ["CRM Audit Sheet (O1 to O4)"], failed: [{ sheet: "CRM Audit Sheet (O1 to O4)", fileName: "x.xlsx", error: "timed out after 90s" }] });
   vr.saveConfig({ recipients: [{ name: "Lead", email: "lead@traya.health", type: "to" }], schedule: { enabled: true, hourIst: 20, minuteIst: 0 } });
 
   const smtp = await startFakeSmtp({ password: "app-pass" });
@@ -168,10 +168,18 @@ test("scheduled report waits for a running sync and never sends while sheets are
     assert.equal(syncing, false, "it waited for the running sync");
     assert.ok(syncCalls >= 1);
 
-    ready = true;
+    // Second try still waits; the third sends anyway, with a warning naming the sheet,
+    // so one broken sheet can never stop the daily email
+    await assert.rejects(vr.runScheduledReport({ dataService: ds }), err => err.status === 503);
+    assert.equal(smtp.messages.length, 0);
     const sent = await vr.runScheduledReport({ dataService: ds });
     assert.equal(sent.ok, true);
-    assert.equal(smtp.messages.length, 1, "sends once every sheet has synced (a waiting entry does not block the retry)");
+    assert.equal(smtp.messages.length, 1);
+    // Bodies are base64: decode the plain-text part
+    const parts = smtp.messages[0].data.split(/\r?\n\r?\n/);
+    const body = parts.map(p => { try { return Buffer.from(p.replace(/\s+/g, ""), "base64").toString("utf-8"); } catch (e) { return ""; } }).join("\n");
+    assert.match(body, /Data warning/);
+    assert.match(body, /timed out after 90s/);
   } finally {
     smtp.close();
     for (const k of ["MAIL_FROM", "MAIL_TRANSPORT", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS"]) delete process.env[k];

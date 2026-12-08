@@ -624,7 +624,12 @@ class CRMDataService {
       const at = st && st.at ? Date.parse(st.at) || 0 : 0;
       return !st || st.status !== "ok" || at < BOOT_AT;
     }).map(s => s.name);
-    return { ready: notReady.length === 0, notReady };
+    // Sheets whose last attempt failed: their segments still hold older data
+    const failed = this.liveSheetList().map(s => {
+      const st = this.syncState.sheets && this.syncState.sheets[s.id];
+      return st && st.status !== "ok" ? { sheet: s.name, fileName: s.fileName, error: st.error || "sync failed" } : null;
+    }).filter(Boolean);
+    return { ready: notReady.length === 0, notReady, failed };
   }
 
   // Sequential catch-up for sheets never checked or older than maxAgeMs (1 sheet at a time).

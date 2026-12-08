@@ -134,6 +134,23 @@ function alreadySentAutomated(date) {
 }
 
 // A failed scheduled send is retried at most every 10 minutes (the backup timer ticks every minute)
+const MAX_WAITS = 2;
+
+// Marks segments whose sheet failed its last sync, so the email says the data is old
+// instead of "No audits recorded" (the server falls back to the snapshot bundled at deploy time).
+function attachDataWarnings(report, dataService, warnings) {
+  const list = warnings || (dataService.syncCompleteSinceBoot ? dataService.syncCompleteSinceBoot().failed || [] : []);
+  report.dataWarnings = list;
+  if (!list.length) return report;
+  const badFiles = new Set(list.map(w => w.fileName));
+  const defs = dataService.allSegmentDefs ? dataService.allSegmentDefs() : [];
+  for (const seg of report.segments) {
+    const def = defs.find(d => d.id === seg.id);
+    if (def && badFiles.has(def.fileName)) seg.stale = true;
+  }
+  return report;
+}
+
 function recentScheduledFailure(date, withinMs = 10 * 60 * 1000) {
   const now = Date.now();
   return readLog().some(l => l.mode === "scheduled" && l.date === date && l.status === "failed" && now - Date.parse(l.at) < withinMs);
@@ -257,6 +274,10 @@ function draftVerticalEmail(report, { senderName = "" } = {}) {
     `Daily Audits: ${report.totalCalls} | Overall Recall: ${fmtR(report.overallRecall)} | Overall Specificity: ${fmtR(report.overallSpecificity)} | Segments with failures: ${report.segmentsWithFailures}`,
     ""
   ];
+  const warnings = report.dataWarnings || [];
+  if (warnings.length) {
+    textLines.push(`Data warning: these sheets could not be read, so their segments may be missing audits: ${warnings.map(w => `${w.sheet} (${w.error})`).join("; ")}`, "");
+  }
 
   if (!report.segments.length) {
     textLines.push(`No audits were recorded on ${report.prettyDate}.`);
@@ -310,7 +331,7 @@ function draftVerticalEmail(report, { senderName = "" } = {}) {
             ${seg.dailyCalls} daily audits &middot; Recall ${fmtR(seg.overallRecall)} &middot; Specificity ${fmtR(seg.overallSpecificity)}
           </span>
         </div>
-        ${seg.dailyCalls === 0 ? `<div style="padding:12px 14px;font-size:12px;color:#64748b;">No audits recorded for this segment on ${escHtml(report.prettyDate)}.</div>` : `
+        ${seg.dailyCalls === 0 ? `<div style="padding:12px 14px;font-size:12px;color:${seg.stale ? "#9a3412" : "#64748b"};">${seg.stale ? "Not updated: this segment's sheet could not be read, so audits for this day may be missing." : `No audits recorded for this segment on ${escHtml(report.prettyDate)}.`}</div>` : `
         <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;">
           <tr>
             <td width="50%" valign="top" style="padding:12px;border-right:1px solid #f1f5f9;">
@@ -336,6 +357,7 @@ function draftVerticalEmail(report, { senderName = "" } = {}) {
       </div>
       <div style="font-size:11px;color:#64748b;margin-top:4px;">Top 5 parameters by lowest Recall and lowest Specificity per segment (minimum ${report.minSideAudits} side audit${report.minSideAudits === 1 ? "" : "s"}; transcript errors ${report.excludeTranscriptErrors ? "excluded" : "included"}).</div>
     </div>
+    ${(report.dataWarnings || []).length ? `<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:12px;color:#9a3412;"><strong>Data warning:</strong> these sheets could not be read, so their segments may be missing audits: ${report.dataWarnings.map(w => `${escHtml(w.sheet)} (${escHtml(w.error)})`).join("; ")}.</div>` : ""}
     ${segBlocksHtml}
     <p style="font-size:12px;color:#334155;white-space:pre-line;">${escHtml(sign)}</p>
   </div>
@@ -346,7 +368,7 @@ function draftVerticalEmail(report, { senderName = "" } = {}) {
 
 let scheduledInFlight = null;
 
-async function sendVerticalReport({ dataService, date = "", recipientsOverride = null, minSideAudits = null, excludeTranscriptErrors = null, includeZeroAuditSegments = null, mode = "manual", by = "admin" }) {
+async function sendVerticalReport({ dataService, date = "", recipientsOverride = null, minSideAudits = null, excludeTranscriptErrors = null, includeZeroAuditSegments = null, mode = "manual", by = "admin", dataWarnings = null }) {
   const cfg = getConfig();
   const st = mailer.status();
   if (!st.ready) {
@@ -366,6 +388,7 @@ async function sendVerticalReport({ dataService, date = "", recipientsOverride =
   });
 
   const senderName = (process.env.MAIL_SIGNATURE || process.env.MAIL_FROM_NAME || "").trim();
+  attachDataWarnings(report, dataService, dataWarnings);
   const draft = draftVerticalEmail(report, { senderName });
   const t0 = Date.now();
   try {
@@ -417,6 +440,7 @@ async function runScheduledReport({ dataService, syncBeforeSend = true, force = 
     if (!cfg.recipients.length) return { ok: true, skipped: true, reason: "no_recipients", date: today };
     if (!mailer.status().ready) return { ok: true, skipped: true, reason: "mailer_not_ready", date: today };
 
+    let readiness = { ready: true, notReady: [], failed: [] };
     if (syncBeforeSend) {
       // A sync already running (the boot catch-up after Render wakes, or the scheduled sync job)
       // used to make this call return at once, and the report went out with only the sheets
@@ -431,16 +455,19 @@ async function runScheduledReport({ dataService, syncBeforeSend = true, force = 
       } catch (e) {
         console.warn("[VerticalReport] Pre-send sync warning:", e.message);
       }
-      const readiness = dataService.syncCompleteSinceBoot ? dataService.syncCompleteSinceBoot() : { ready: true, notReady: [] };
-      if (!readiness.ready && !force) {
-        const error = `Not sent: sheets not synced yet (${readiness.notReady.join(", ")}). Retrying.`;
+      readiness = dataService.syncCompleteSinceBoot ? dataService.syncCompleteSinceBoot() : readiness;
+      // Hold the email for a couple of retries while sheets catch up. A sheet that keeps failing
+      // must never block the report: after MAX_WAITS the email goes out with a warning naming it.
+      const waits = readLog().filter(l => l.mode === "scheduled" && l.date === today && l.status === "waiting").length;
+      if (!readiness.ready && !force && waits < MAX_WAITS) {
+        const error = `Waiting: sheets not synced yet (${readiness.notReady.join(", ")}). Retry ${waits + 1} of ${MAX_WAITS}.`;
         appendLog({ at: new Date().toISOString(), date: today, mode: "scheduled", by: "scheduler", status: "waiting", error });
         console.warn(`[VerticalReport] ${error}`);
         throw Object.assign(new Error(error), { status: 503 });
       }
     }
     if (!force && alreadySentAutomated(today)) return { ok: true, skipped: true, reason: "already_sent_today", date: today };
-    return sendVerticalReport({ dataService, date: today, mode: "scheduled", by: "scheduler" });
+    return sendVerticalReport({ dataService, date: today, mode: "scheduled", by: "scheduler", dataWarnings: readiness.failed || [] });
   })();
   try {
     return await scheduledInFlight;
@@ -486,6 +513,7 @@ function createVerticalReportRouter({ dataService, requireAdmin, requireSyncAcce
         excludeTranscriptErrors: b.excludeTranscriptErrors !== undefined ? b.excludeTranscriptErrors : cfg.excludeTranscriptErrors,
         includeZeroAuditSegments: b.includeZeroAuditSegments !== undefined ? b.includeZeroAuditSegments : cfg.includeZeroAuditSegments
       });
+      attachDataWarnings(report, dataService);
       const senderName = (process.env.MAIL_SIGNATURE || process.env.MAIL_FROM_NAME || "").trim();
       const draft = draftVerticalEmail(report, { senderName });
       res.json({ report, subject: draft.subject, text: draft.text, html: draft.html, mail: mailer.status() });
