@@ -967,7 +967,7 @@
     $("vr-log").innerHTML = (r.body.log || []).slice(0, 10).map(l => `
       <li><div class="row"><div class="row-main"><div class="row-title">${esc(prettyDate(l.date))} · ${l.mode === "scheduled" ? "Automatic" : "Manual"}</div>
       <div class="row-sub">${esc(new Date(l.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }))} · ${fmtInt(l.totalCalls)} audits${l.error ? ` · ${esc(l.error)}` : ""}</div></div>
-      <span class="pill ${l.status === "sent" ? "pill-good" : "pill-bad"}">${l.status === "sent" ? "Sent" : "Failed"}</span></div></li>`).join("") || `<li class="empty">Not sent yet</li>`;
+      <span class="pill ${l.status === "sent" ? "pill-good" : l.status === "waiting" ? "" : "pill-bad"}">${l.status === "sent" ? "Sent" : l.status === "waiting" ? "Waiting" : "Failed"}</span></div></li>`).join("") || `<li class="empty">Not sent yet</li>`;
   }
 
   function readVr() {
@@ -1007,9 +1007,10 @@
         </div>
         <p class="hero-sub">${rep.segmentsWithFailures} of ${rep.segmentsWithAudits} segments have parameters below 100%</p>
       </article>
+      ${(rep.dataWarnings || []).length ? `<article class="card"><div class="callout callout-bad"><strong>Data warning:</strong> these sheets could not be read, so their segments may be missing audits: ${rep.dataWarnings.map(w => `${esc(w.sheet)} (${esc(w.error)})`).join("; ")}.</div></article>` : ""}
       ${rep.segments.map(sg => `<article class="card">
         <div class="card-head"><div><h2 class="card-title">${esc(sg.name)}</h2><p class="card-sub">${fmtInt(sg.dailyCalls)} audits · Recall ${fmt(sg.overallRecall)}% · Specificity ${fmt(sg.overallSpecificity)}%</p></div></div>
-        <div class="detail-rows">${side("Lowest recall", sg.lowRecall, "recall", x => `TP ${x.tp} / FF ${x.ff}`)}${side("Lowest specificity", sg.lowSpecificity, "specificity", x => `TF ${x.tf} / FP ${x.fp}`)}</div>
+        ${sg.dailyCalls === 0 ? `<p class="row-sub">${sg.stale ? "Not updated: this segment's sheet could not be read, so audits for this day may be missing." : `No audits recorded for this segment on ${esc(rep.prettyDate)}.`}</p>` : `<div class="detail-rows">${side("Lowest recall", sg.lowRecall, "recall", x => `TP ${x.tp} / FF ${x.ff}`)}${side("Lowest specificity", sg.lowSpecificity, "specificity", x => `TF ${x.tf} / FP ${x.fp}`)}</div>`}
       </article>`).join("")}
       <p class="hint">Subject: ${esc(r.body.subject)}</p>
       <button class="btn btn-dark btn-block" id="vr-send" ${r.body.mail && r.body.mail.ready ? "" : "disabled"}>Send this report now</button>`;

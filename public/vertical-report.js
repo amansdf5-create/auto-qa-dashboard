@@ -182,7 +182,7 @@
                   <td class="px-2.5 py-1.5 font-mono text-slate-700 whitespace-nowrap">${esc(l.date)}</td>
                   <td class="px-2.5 py-1.5 text-right tabular-nums">${fmt(l.totalCalls)}</td>
                   <td class="px-2.5 py-1.5 text-slate-600 break-all">${esc(rec || "-")}</td>
-                  <td class="px-2.5 py-1.5">${l.status === "sent" ? `<span class="text-emerald-700 font-bold">Sent</span>` : `<span class="text-rose-700 font-bold" title="${esc(l.error || "")}">Failed</span>`}</td>
+                  <td class="px-2.5 py-1.5">${l.status === "sent" ? `<span class="text-emerald-700 font-bold">Sent</span>` : l.status === "waiting" ? `<span class="text-amber-700 font-bold" title="${esc(l.error || "")}">Waiting</span>` : `<span class="text-rose-700 font-bold" title="${esc(l.error || "")}">Failed</span>`}</td>
                 </tr>`;
             }).join("")}
           </tbody>
@@ -248,6 +248,7 @@
           <span>Segments with failures: <strong>${r.segmentsWithFailures}</strong></span>
         </div>
       </div>
+      ${(r.dataWarnings || []).length ? `<div class="bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5 text-xs text-amber-900"><strong>Data warning:</strong> these sheets could not be read, so their segments may be missing audits: ${r.dataWarnings.map(w => `${esc(w.sheet)} (${esc(w.error)})`).join("; ")}.</div>` : ""}
       ${r.segments.length ? r.segments.map(seg => `
         <div class="border border-[#EAECF0] rounded-xl overflow-hidden bg-white">
           <div class="px-3.5 py-2 bg-[#0F172A] text-white text-xs font-bold flex flex-wrap items-center justify-between gap-2">
@@ -255,7 +256,7 @@
             <span class="font-normal text-xs text-slate-300">${fmt(seg.dailyCalls)} daily audits · Recall ${fmtR(seg.overallRecall)} · Specificity ${fmtR(seg.overallSpecificity)}</span>
           </div>
           ${seg.dailyCalls === 0
-            ? `<p class="px-3.5 py-2.5 text-xs text-slate-500">No audits recorded for this segment on ${esc(r.prettyDate)}.</p>`
+            ? `<p class="px-3.5 py-2.5 text-xs ${seg.stale ? "text-amber-800 font-medium" : "text-slate-500"}">${seg.stale ? "Not updated: this segment's sheet could not be read, so audits for this day may be missing." : `No audits recorded for this segment on ${esc(r.prettyDate)}.`}</p>`
             : `<div class="p-3 grid grid-cols-1 md:grid-cols-2 gap-3">
                  ${sideTable("Top 5 Low Recall", seg.lowRecall, "recall", "TP / FF", x => `${x.tp} / ${x.ff}`, 90, 75)}
                  ${sideTable("Top 5 Low Specificity", seg.lowSpecificity, "specificity", "TF / FP", x => `${x.tf} / ${x.fp}`, 80, 65)}
