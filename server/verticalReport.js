@@ -447,10 +447,10 @@ async function runScheduledReport({ dataService, syncBeforeSend = true, force = 
       // loaded so far. Wait for it, then sync whatever is still stale.
       try {
         await dataService.waitForSyncIdle(4 * 60 * 1000);
-        const r = await dataService.syncStaleSheets(10 * 60 * 1000);
+        const r = await dataService.syncStaleSheets(5 * 60 * 1000);
         if (r && r.reason === "sync_in_progress") {
           await dataService.waitForSyncIdle(2 * 60 * 1000);
-          await dataService.syncStaleSheets(10 * 60 * 1000);
+          await dataService.syncStaleSheets(5 * 60 * 1000);
         }
       } catch (e) {
         console.warn("[VerticalReport] Pre-send sync warning:", e.message);

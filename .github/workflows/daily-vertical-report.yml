@@ -1,18 +1,20 @@
 # Automated Daily Vertical Accuracy Report at 8:00 PM IST (14:30 UTC).
+# Starts at 7:45 PM IST (14:15 UTC): wakes the server, runs a full resync of every sheet,
+# waits until 8:00 PM IST, then sends.
 # Render's free plan sleeps when idle, so this workflow wakes the server and triggers
 # /api/vertical-report/scheduled (which syncs stale sheets sequentially and sends 1
 # consolidated email with Top 5 Low Recall & Low Specificity tables side by side for
 # every segment). Idempotent: guaranteed to send at most once per IST day.
-name: Daily Vertical Accuracy Report (8 PM IST)
+name: Daily Vertical Accuracy Report (7:45 PM resync, 8 PM send)
 on:
   schedule:
-    - cron: "30 14 * * *"
+    - cron: "15 14 * * *"
   workflow_dispatch: {}
 permissions: {}
 jobs:
   send-report:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Wake the server
         run: |
@@ -23,6 +25,22 @@ jobs:
           echo "Server did not wake up" && exit 1
         env:
           DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+      - name: Resync every sheet (7:45 PM IST)
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -sS -o sync.json -w "%{http_code}" --max-time 400 -X POST \
+              -H "Authorization: Bearer $SYNC_TOKEN" "$DASHBOARD_URL/api/live-sheet/sync" || echo 000)
+            echo "Sync attempt $i: HTTP $code"; cat sync.json 2>/dev/null; echo
+            if [ "$code" = "200" ] && [ "$(jq -r '.reason // ""' sync.json)" != "sync_in_progress" ]; then break; fi
+            sleep 60
+          done
+        env:
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+      - name: Wait until 8:00 PM IST
+        run: |
+          target=$(date -u -d "today 14:30" +%s); now=$(date -u +%s)
+          if [ "$now" -lt "$target" ]; then echo "Waiting $((target-now)) seconds"; sleep $((target-now)); fi
       - name: Trigger 8 PM IST Vertical Accuracy Report
         # The server answers 503 until every sheet has synced since it woke up; try again
         # every 2 minutes so the email never goes out with only some segments loaded.

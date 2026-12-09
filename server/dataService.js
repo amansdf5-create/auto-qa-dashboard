@@ -441,7 +441,12 @@ class CRMDataService {
               let csvBuf = await downloadTabCsv(sheet.sheetId, tab.gid);
               totalBytes += csvBuf.length;
               const h = sha256(csvBuf);
-              if (this.syncState.tabHashes[def.id] === h && this.segments.has(def.id)) {
+              // Skip only when the segment in memory was built from this exact CSV. The saved hash
+              // (kept in the remote state store) outlives a Render restart, but the data in memory
+              // after a restart is the snapshot bundled at deploy time, so comparing against the
+              // saved hash left segments days out of date while sync still reported "ok".
+              const current = this.segments.get(def.id);
+              if (current && current.sourceHash === h) {
                 csvBuf = null;
                 return; // unchanged tab: skip parsing
               }
@@ -463,7 +468,9 @@ class CRMDataService {
               if (result.issues.unparsedDateCount > limit) {
                 throw new Error(`CSV dates for "${tab.name}" did not parse (${result.issues.unparsedDateCount} rows); using the Excel export`);
               }
-              this.segments.set(def.id, this.buildSegment(def, tab.name, result));
+              const built = this.buildSegment(def, tab.name, result);
+              built.sourceHash = h;
+              this.segments.set(def.id, built);
               this.syncState.tabHashes[def.id] = h;
               anyTabChanged = true;
             });
