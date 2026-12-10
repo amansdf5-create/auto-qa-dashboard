@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 1 December 2026
-**Deciders:** Omkar Shindekar (owner), tech lead
+**Deciders:** Ashutosh Bajpai (owner), tech lead
 
 ## Context
 
