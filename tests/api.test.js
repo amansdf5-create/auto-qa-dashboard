@@ -86,16 +86,31 @@ test("a tampered cookie is rejected", async () => {
   assert.equal((await call("GET", "/api/segments", { cookie: `${name}=${forged}.${mac}` })).status, 401);
 });
 
-test("viewer can read but not change, and does not see raw sheet links", async () => {
+test("viewer can only view vertical accuracy, refresh data, and is refused other views/links", async () => {
   const { cookie } = await login("viewer-password-123");
   const segs = await call("GET", "/api/segments", { cookie });
   assert.equal(segs.status, 200);
   assert.equal(segs.body.length, 14);
   assert.ok(segs.body.every(s => !("sheetUrl" in s)));
+  assert.equal((await call("GET", "/api/segment/pc-male/full", { cookie })).status, 200);
   const st = await call("GET", "/api/live-sheet/status", { cookie });
+  assert.equal(st.status, 200);
   assert.ok(st.body.sheets.every(s => !("url" in s)));
+  const ref = await call("POST", "/api/live-sheet/sync?async=1", { cookie });
+  assert.equal(ref.status, 200);
+  assert.equal(ref.body.syncing, true);
+  for (let i = 0; i < 60; i++) {
+    const s = await call("GET", "/api/live-sheet/status", { cookie });
+    if (!s.body.syncing) break;
+    await new Promise(res => setTimeout(res, 1000));
+  }
+  assert.equal((await call("GET", "/api/call/pc-male/x", { cookie })).status, 403);
+  assert.equal((await call("GET", "/api/pipeline/config", { cookie })).status, 403);
+  assert.equal((await call("GET", "/api/pipeline/data?segment=pc-male", { cookie })).status, 403);
   assert.equal((await call("POST", "/api/pipeline/config", { cookie, body: { recall_threshold: 0.5 } })).status, 403);
   assert.equal((await call("GET", "/api/sheet-links", { cookie })).status, 403);
+  assert.equal((await call("GET", "/api/sheets?file=Presales.xlsx", { cookie })).status, 403);
+  assert.equal((await uploadDump(cookie)).status, 403);
 });
 
 test("admin changes need the dashboard as origin (CSRF lock)", async () => {
@@ -133,7 +148,7 @@ test("PC Male November Pace/Rushing matches the spec arithmetic", async () => {
 });
 
 test("dashboard and pipeline agree on every month row", async () => {
-  const { cookie } = await login("viewer-password-123");
+  const { cookie } = await login("admin-password-456");
   const full = (await call("GET", "/api/segment/pc-male/full", { cookie })).body;
   const pipe = (await call("GET", "/api/pipeline/data?segment=pc-male", { cookie })).body;
   const idx = Object.fromEntries(full.parameters.map((p, i) => [p.name, i]));
@@ -193,7 +208,7 @@ test("API responses are never cached and carry a strict Content Security Policy"
 });
 
 test("unknown segment and call return 404, not a crash", async () => {
-  const { cookie } = await login("viewer-password-123");
+  const { cookie } = await login("admin-password-456");
   assert.equal((await call("GET", "/api/segment/nope/full", { cookie })).status, 404);
   assert.equal((await call("GET", "/api/call/pc-male/not-a-call", { cookie })).status, 404);
   assert.equal((await call("GET", "/api/nope", { cookie })).status, 404);
@@ -218,14 +233,16 @@ async function uploadDump(cookie, body = DUMP, name = "dump.csv", origin = true)
   return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
 }
 
-test("dump upload needs a login and the dashboard as origin", async () => {
+test("dump upload needs an admin login and the dashboard as origin", async () => {
   assert.equal((await uploadDump(null)).status, 401);
-  const { cookie } = await login("viewer-password-123");
+  const viewer = await login("viewer-password-123");
+  assert.equal((await uploadDump(viewer.cookie)).status, 403);
+  const { cookie } = await login("admin-password-456");
   assert.equal((await uploadDump(cookie, DUMP, "dump.csv", false)).status, 403);
 });
 
 test("dump upload returns per-parameter counts with rolled-up sub-parameters", async () => {
-  const { cookie } = await login("viewer-password-123");
+  const { cookie } = await login("admin-password-456");
   const r = await uploadDump(cookie);
   assert.equal(r.status, 200);
   assert.equal(r.body.layout, "wide");
@@ -237,7 +254,7 @@ test("dump upload returns per-parameter counts with rolled-up sub-parameters", a
 });
 
 test("dump summary filters, breakdown, export and delete", async () => {
-  const { cookie } = await login("viewer-password-123");
+  const { cookie } = await login("admin-password-456");
   const { body } = await uploadDump(cookie);
   const id = body.id;
   const byAgent = await call("GET", `/api/dump/${id}/summary?groupBy=agent&agent=Asha`, { cookie });
@@ -253,15 +270,15 @@ test("dump summary filters, breakdown, export and delete", async () => {
 });
 
 test("an analysis is private to the session that uploaded it", async () => {
-  const a = await login("viewer-password-123");
-  const b = await login("viewer-password-123");
+  const a = await login("admin-password-456");
+  const b = await login("admin-password-456");
   const { body } = await uploadDump(a.cookie);
   assert.equal((await call("GET", `/api/dump/${body.id}/summary`, { cookie: b.cookie })).status, 404);
   assert.equal((await call("GET", `/api/dump/${body.id}/summary`, { cookie: a.cookie })).status, 200);
 });
 
 test("bad dump files get a clear error, not a crash", async () => {
-  const { cookie } = await login("viewer-password-123");
+  const { cookie } = await login("admin-password-456");
   const r1 = await uploadDump(cookie, "name,city\nA,Pune\n");
   assert.equal(r1.status, 400);
   assert.match(r1.body.error, /parameter columns/);
@@ -284,9 +301,11 @@ const REVIEW_DUMP = (() => {
 })();
 
 test("review emails are admin only", async () => {
+  const admin = await login("admin-password-456");
+  const up = await uploadDump(admin.cookie, REVIEW_DUMP, "export.csv");
   const { cookie } = await login("viewer-password-123");
   assert.equal((await call("GET", "/api/review/recipients", { cookie })).status, 403);
-  const up = await uploadDump(cookie, REVIEW_DUMP, "export.csv");
+  assert.equal((await call("GET", `/api/dump/${up.body.id}/summary`, { cookie })).status, 403);
   assert.equal((await call("POST", `/api/dump/${up.body.id}/review/preview`, { cookie, body: { date: "2026-11-29" } })).status, 403);
   assert.equal((await call("POST", "/api/review/send", { cookie, body: { previewId: "x" } })).status, 403);
 });

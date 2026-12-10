@@ -126,21 +126,21 @@ app.get("/api/segment/:segmentId/full", auth.requireViewer, (req, res) => {
     res.status(e.status || 400).json({ error: e.message });
   }
 });
-app.get("/api/call/:segmentId/:callId", auth.requireViewer, wrap(req => dataService.getCallDetails(req.params.segmentId, req.params.callId)));
+app.get("/api/call/:segmentId/:callId", auth.requireAdmin, wrap(req => dataService.getCallDetails(req.params.segmentId, req.params.callId)));
 app.get("/api/sheets", auth.requireAdmin, wrap(req => dataService.getAvailableSheets(String(req.query.file || ""))));
 app.get("/api/sheet-links", auth.requireAdmin, wrap(() => dataService.getSyncStatus().sheets.map(s => ({ name: s.name, url: s.url }))));
 
 const pipelineService = new PipelineService(dataService);
-app.get("/api/pipeline/config", auth.requireViewer, wrap(() => ({ config: pipelineService.config })));
-app.get("/api/pipeline/data", auth.requireViewer, wrap(req => {
+app.get("/api/pipeline/config", auth.requireAdmin, wrap(() => ({ config: pipelineService.config })));
+app.get("/api/pipeline/data", auth.requireAdmin, wrap(req => {
   const months = req.query.months ? { months_window: Math.min(12, Math.max(1, parseInt(req.query.months, 10) || 3)) } : {};
   return pipelineService.runPipeline(String(req.query.segment || "pc-male"), { config: months });
 }));
 
 // ---------------------------------------------------------------------------
-// Write endpoints (admin token)
+// Write endpoints (admin token, except Refresh Data which allows viewer too)
 // ---------------------------------------------------------------------------
-app.post("/api/live-sheet/sync", auth.requireSyncAccess, wrap(async req => {
+app.post("/api/live-sheet/sync", auth.requireRefreshAccess, wrap(async req => {
   const mode = String(req.query.mode || "").trim();
   const sheet = req.query.sheet ? String(req.query.sheet).trim() : null;
   const runSync = () => (sheet || mode === "next") ? dataService.syncNextSheet(sheet || "next") : dataService.syncAllLiveSheets();
@@ -153,8 +153,8 @@ app.post("/api/live-sheet/sync", auth.requireSyncAccess, wrap(async req => {
     return { started: !already, syncing: true, reason: already ? "sync_in_progress" : null, progress: st.progress };
   }
   const r = await runSync();
-  // The scheduled job only needs a summary; GitHub Actions logs should not carry sheet details
-  if (!req.session) return { success: r.success, partial: r.partial, reason: r.reason, sheetsOk: (r.syncedSheets || []).filter(s => s.status === "ok").length, sheetsTotal: (r.syncedSheets || []).length };
+  // The scheduled job (or viewer refresh) only needs a summary without raw sheet details
+  if (!req.session || !isAdmin(req)) return { success: r.success, partial: r.partial, reason: r.reason, sheetsOk: (r.syncedSheets || []).filter(s => s.status === "ok").length, sheetsTotal: (r.syncedSheets || []).length };
   return r;
 }));
 app.post("/api/transcript-error/toggle", auth.requireAdmin, wrap(req => {
@@ -178,9 +178,9 @@ app.post("/api/upload-excel", auth.requireAdmin, (req, res) => {
 app.post("/api/pipeline/config", auth.requireAdmin, wrap(req => pipelineService.saveConfig(req.body)));
 app.post("/api/pipeline/config/reset", auth.requireAdmin, wrap(() => pipelineService.resetConfig()));
 
-// Dump analyser: upload an Auto QA or audit dump and get Pass / Fail / NA counts per parameter
+// Dump analyser (admin only): upload an Auto QA or audit dump and get Pass / Fail / NA counts per parameter
 const { createDumpRouter, createReviewRouter } = require("./dump/routes");
-app.use("/api/dump", createDumpRouter({ requireViewer: auth.requireViewer, requireAdmin: auth.requireAdmin }));
+app.use("/api/dump", createDumpRouter({ requireViewer: auth.requireAdmin, requireAdmin: auth.requireAdmin }));
 // Daily fail review emails (admin): QA list, send, log
 app.use("/api/review", createReviewRouter({ requireAdmin: auth.requireAdmin }));
 // Daily Vertical Accuracy report (manual + 8 PM IST scheduled)

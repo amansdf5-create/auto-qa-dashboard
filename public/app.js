@@ -118,12 +118,18 @@ async function logout() {
 function applyRole(role) {
   state.role = role;
   document.body.dataset.role = role || "";
+  const isAdm = role === "admin";
+  document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", !isAdm));
   const qaBtn = document.getElementById("btn-qa-mapping");
-  if (qaBtn) qaBtn.classList.toggle("hidden", role !== "admin");
+  if (qaBtn) qaBtn.classList.toggle("hidden", !isAdm);
   const vrBtn = document.getElementById("btn-vertical-send-report");
-  if (vrBtn) vrBtn.classList.toggle("hidden", role !== "admin");
+  if (vrBtn) vrBtn.classList.toggle("hidden", !isAdm);
+  const legend = document.getElementById("vertical-table-legend");
+  if (legend) {
+    legend.innerHTML = `Click any column header to sort. Split bar: <span class="text-emerald-700 font-semibold">True Match (TP + TF)</span> · <span class="text-amber-700 font-semibold">False Fail (FF)</span> · <span class="text-rose-700 font-semibold">False Pass (FP)</span> · <span class="text-slate-600 font-semibold">N/A (T.NA + F.NA)</span>.${isAdm ? " Click Mismatches to inspect calls in Call Explorer." : ""}`;
+  }
   const label = document.getElementById("user-role-label");
-  if (label) label.innerText = role === "admin" ? "Admin" : "Viewer";
+  if (label) label.innerText = isAdm ? "Admin" : "Viewer";
 }
 
 let searchDebounceTimer = null;
@@ -185,8 +191,10 @@ async function startApp() {
     }
   }
 
-  // Handle URL hash view if present
-  if (window.location.hash) {
+  // Handle URL hash view if present (viewers are locked to Accuracy Vertical)
+  if (state.role !== "admin") {
+    switchView("vertical");
+  } else if (window.location.hash) {
     const view = window.location.hash.replace("#", "").toLowerCase();
     if (["dashboard", "vertical", "calls", "auditors", "pipeline", "dumps", "review"].includes(view)) {
       switchView(view);
@@ -217,7 +225,7 @@ function startAutoSyncPolling() {
           state.segmentCache = {};
           await loadSegments();
           await loadSegmentFull(state.currentSegment);
-          if (state.currentView === "pipeline") {
+          if (state.role === "admin" && state.currentView === "pipeline") {
             await loadPipelineData(state.currentSegment);
           }
           showToast("✓ Auto-synced with recent Google Sheets data");
@@ -1156,7 +1164,9 @@ function renderVerticalAccuracyTable(params) {
         <td class="py-2 px-2.5 text-right text-xs tabular-nums text-slate-600">${fmtPct(p.nacc)}</td>
         <td class="py-2 px-2.5 text-right text-xs tabular-nums font-semibold text-slate-900">${fmtPct(p.balanced)}</td>
         <td class="py-2 px-2.5 text-right text-xs tabular-nums">
-          <button onclick="filterByParameter(${jsArg(p.name)})" class="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50 font-semibold text-slate-700 whitespace-nowrap" title="Inspect calls with mismatches on ${esc(p.name)}">${fmtInt(p.disagreements)} →</button>
+          ${state.role === "admin"
+            ? `<button onclick="filterByParameter(${jsArg(p.name)})" class="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50 font-semibold text-slate-700 whitespace-nowrap" title="Inspect calls with mismatches on ${esc(p.name)}">${fmtInt(p.disagreements)} →</button>`
+            : `<span class="px-2 py-0.5 rounded-md bg-slate-50 font-semibold text-slate-700 whitespace-nowrap">${fmtInt(p.disagreements)}</span>`}
         </td>
         <td class="py-2 px-2.5">
           <div class="flex h-2 w-full rounded-full overflow-hidden bg-slate-100" title="TP ${p.truePass} | TF ${p.trueFail} | FF ${p.falseFail} | FP ${p.falsePass} | T.NA ${p.trueNA} | F.NA ${p.falseNA}">
@@ -1214,10 +1224,12 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <button onclick="filterByParameter(${jsArg(p.name)})" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-700 text-[11px] font-bold transition flex items-center gap-1 shadow-xs whitespace-nowrap">
+          ${state.role === "admin"
+            ? `<button onclick="filterByParameter(${jsArg(p.name)})" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-700 text-[11px] font-bold transition flex items-center gap-1 shadow-xs whitespace-nowrap">
             <span>${p.disagreements} Mismatches</span>
             <i data-lucide="chevron-right" class="w-3 h-3"></i>
-          </button>
+          </button>`
+            : `<span class="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-bold whitespace-nowrap">${p.disagreements} Mismatches</span>`}
         </div>
       </div>
     `;
@@ -1249,14 +1261,14 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
           </div>
         </div>
 
-        <button 
+        ${state.role === "admin" ? `<button 
           onclick="filterByParameter(${jsArg(p.name)})" 
           class="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-slate-400 hover:bg-slate-50 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 shadow-xs shrink-0 whitespace-nowrap cursor-pointer"
           title="Inspect calls with mismatches on ${esc(p.name)}"
         >
           <i data-lucide="filter" class="w-3 h-3 text-slate-400"></i>
           <span>${p.disagreements} Mismatches</span>
-        </button>
+        </button>` : `<span class="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold whitespace-nowrap shrink-0">${p.disagreements} Mismatches</span>`}
       </div>
 
       <!-- Bottom Row: Metrics Grid (Left) + Confusion Matrix Pills (Right) -->
@@ -1327,6 +1339,7 @@ function renderVerticalParamCard(p, rank, isCompact = false) {
 }
 
 function filterByParameter(paramName) {
+  if (state.role !== "admin") return;
   state.filters.parameter = paramName;
   state.filters.onlyDiscrepancies = true;
   const toggleDisc = document.getElementById("toggle-only-discrepancies");
@@ -1758,6 +1771,7 @@ function renderCharts(data) {
 
 // Navigation & View Switching
 function switchView(viewName) {
+  if (state.role !== "admin") viewName = "vertical";
   state.currentView = viewName;
 
   document.querySelectorAll(".nav-item").forEach(el => {
@@ -1807,7 +1821,7 @@ function switchView(viewName) {
     sheetBadge.classList.toggle("hidden", !showSegmentBar || !activeSeg || !activeSeg.sheetUrl);
   }
   const searchWrap = document.getElementById("global-search-wrap");
-  if (searchWrap) searchWrap.classList.toggle("hidden", !showFilterBar);
+  if (searchWrap) searchWrap.classList.toggle("hidden", state.role !== "admin" || !showFilterBar);
 
   const titles = {
     dashboard: "Dashboard",
@@ -1864,6 +1878,7 @@ async function loadSheetLinkPresets() {
 }
 
 function openAddSegmentModal() {
+  if (state.role !== "admin") return;
   document.getElementById("add-segment-modal").classList.remove("hidden");
   loadSheetLinkPresets();
   const statusEl = document.getElementById("google-sheet-status");
@@ -2125,10 +2140,10 @@ async function checkLiveSheetStatus() {
               <span class="text-xs font-bold text-slate-900">${esc(sheet.name)}</span>
               <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${ok ? "bg-emerald-100/80 text-emerald-800 border border-emerald-200" : "bg-amber-50 text-amber-800 border border-amber-200"}">${esc(label)}</span>
             </div>
-            <a href="${esc(sheet.url)}" target="_blank" rel="noopener" class="text-xs text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1 hover:underline">
+            ${sheet.url ? `<a href="${esc(sheet.url)}" target="_blank" rel="noopener" class="text-xs text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1 hover:underline">
               <span>Open Sheet</span>
               <i data-lucide="external-link" class="w-3 h-3"></i>
-            </a>
+            </a>` : ""}
           </div>
           <div class="text-xs text-slate-500 mb-2">Checked ${esc(formatAgo(sheet.lastCheckedAt))}${sheet.error ? ` &middot; <span class="text-rose-600">${esc(sheet.error)}</span>` : ""}</div>
           <div class="flex flex-wrap items-center gap-1.5">

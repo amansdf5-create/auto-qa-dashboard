@@ -117,7 +117,7 @@
     document.querySelectorAll(".admin-only").forEach(el => el.classList.toggle("hidden", !isAdmin()));
     $("role-text").textContent = isAdmin() ? "Signed in as admin" : "Signed in as viewer";
     skeleton(true);
-    const [segRes, cfgRes] = await Promise.all([api("/api/segments"), api("/api/pipeline/config").catch(() => null)]);
+    const [segRes, cfgRes] = await Promise.all([api("/api/segments"), isAdmin() ? api("/api/pipeline/config").catch(() => null) : Promise.resolve(null)]);
     const segs = await segRes.json();
     S.segments = (Array.isArray(segs) ? segs : segs.segments || []).filter(s => s.totalCalls > 0);
     if (cfgRes && cfgRes.ok) {
@@ -129,8 +129,8 @@
     }
     if (!S.segments.some(s => s.id === S.segmentId)) S.segmentId = S.segments[0] ? S.segments[0].id : "";
     loadSync();
-    if (isAdmin()) loadMailStatus();
-    restoreDump();
+    if (isAdmin()) { loadMailStatus(); restoreDump(); }
+    if (!isAdmin()) { setAccView("parameters"); goTab("accuracy"); }
     await selectSegment(S.segmentId);
   }
 
@@ -153,7 +153,7 @@
     S.callLimit = 40;
     renderPeriods();
     recompute();
-    if (S.tab === "accuracy" && S.accView === "pipeline") loadPipeline();
+    if (isAdmin() && S.tab === "accuracy" && S.accView === "pipeline") loadPipeline();
   }
 
   const weekOf = day => (day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : 3);
@@ -1127,6 +1127,7 @@
   function show(sectionId) { for (const id of ALL_SECTIONS) $(id).classList.toggle("hidden", id !== sectionId); }
 
   function goTab(tab, { keepPage = false } = {}) {
+    if (!isAdmin() && tab !== "accuracy" && tab !== "more") tab = "accuracy";
     S.tab = tab;
     if (!keepPage) S.page = null;
     document.querySelectorAll(".tab-btn").forEach(b => {
@@ -1149,7 +1150,7 @@
 
   function goPage(page) {
     if (!PAGES[page]) return;
-    if (page !== "summary" && !isAdmin()) return;
+    if (!isAdmin()) return;
     const from = S.page;
     S.tab = "tools";
     S.page = page;
@@ -1172,6 +1173,7 @@
   }
 
   function setAccView(view) {
+    if (!isAdmin()) view = "parameters";
     S.accView = view;
     document.querySelectorAll("[data-acc]").forEach(b => { const on = b.dataset.acc === view; b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); });
     for (const v of ["parameters", "auditors", "pipeline"]) $(`acc-${v}`).classList.toggle("hidden", v !== view);
@@ -1184,7 +1186,8 @@
   window.addEventListener("popstate", () => {
     if (!$("sheet").classList.contains("hidden")) { closeSheet(); history.pushState({ app: 1 }, ""); return; }
     if (S.page) { goBack(); history.pushState({ app: 1 }, ""); return; }
-    if (S.tab !== "overview") { goTab("overview"); history.pushState({ app: 1 }, ""); return; }
+    const homeTab = isAdmin() ? "overview" : "accuracy";
+    if (S.tab !== homeTab) { goTab(homeTab); history.pushState({ app: 1 }, ""); return; }
   });
 
   // ---------------------------------------------------------------------------------------------

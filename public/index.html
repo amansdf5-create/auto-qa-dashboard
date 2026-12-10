@@ -38,7 +38,7 @@
         <div>
           <span class="px-2.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">Menu</span>
           <nav class="space-y-0.5">
-            <button onclick="switchView('dashboard')" id="nav-dashboard" class="nav-item active w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-[#0F172A] bg-[#E8F1F8] transition">
+            <button onclick="switchView('dashboard')" id="nav-dashboard" class="admin-only nav-item active w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-[#0F172A] bg-[#E8F1F8] transition">
               <i data-lucide="layout-grid" class="w-4 h-4 text-slate-700"></i>
               <span>Dashboard</span>
             </button>
@@ -46,29 +46,29 @@
               <i data-lucide="align-vertical-space-around" class="w-4 h-4 text-slate-400"></i>
               <span>Accuracy (Vertical)</span>
             </button>
-            <button onclick="switchView('calls')" id="nav-calls" class="nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+            <button onclick="switchView('calls')" id="nav-calls" class="admin-only nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
               <i data-lucide="phone-call" class="w-4 h-4 text-slate-400"></i>
               <span>Call Explorer</span>
             </button>
-            <button onclick="switchView('auditors')" id="nav-auditors" class="nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+            <button onclick="switchView('auditors')" id="nav-auditors" class="admin-only nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
               <i data-lucide="users" class="w-4 h-4 text-slate-400"></i>
               <span>Auditors Hub</span>
             </button>
-            <button onclick="switchView('pipeline')" id="nav-pipeline" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+            <button onclick="switchView('pipeline')" id="nav-pipeline" class="admin-only nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
               <div class="flex items-center gap-2.5">
                 <i data-lucide="layers" class="w-4 h-4 text-slate-400"></i>
                 <span>Accuracy Pipeline</span>
               </div>
               <span class="px-1.5 py-0.5 rounded text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">Weekly/Monthly</span>
             </button>
-            <button onclick="switchView('dumps')" id="nav-dumps" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+            <button onclick="switchView('dumps')" id="nav-dumps" class="admin-only nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
               <div class="flex items-center gap-2.5">
                 <i data-lucide="file-spreadsheet" class="w-4 h-4 text-slate-400"></i>
                 <span>Parameter Summary</span>
               </div>
               <span class="px-1.5 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-100">Upload</span>
             </button>
-            <button onclick="switchView('review')" id="nav-review" class="nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
+            <button onclick="switchView('review')" id="nav-review" class="admin-only nav-item w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0F172A] hover:bg-slate-50 transition">
               <div class="flex items-center gap-2.5">
                 <i data-lucide="mail" class="w-4 h-4 text-slate-400"></i>
                 <span>Daily Fail Review</span>
@@ -82,7 +82,7 @@
         <div>
           <div class="px-2.5 flex items-center justify-between mb-1.5">
             <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Segments</span>
-            <button onclick="openAddSegmentModal()" class="text-slate-400 hover:text-[#0F172A] p-0.5 rounded transition" title="Add Segment">
+            <button onclick="openAddSegmentModal()" class="admin-only text-slate-400 hover:text-[#0F172A] p-0.5 rounded transition" title="Add Segment">
               <i data-lucide="plus" class="w-3.5 h-3.5"></i>
             </button>
           </div>
@@ -92,7 +92,7 @@
         </div>
 
         <!-- Compact Add Segment Box -->
-        <div class="p-3 bg-slate-50 border border-[#EAECF0] rounded-xl text-xs mb-2">
+        <div class="admin-only p-3 bg-slate-50 border border-[#EAECF0] rounded-xl text-xs mb-2">
           <span class="font-bold text-slate-800 block mb-0.5">Daily Segments</span>
           <p class="text-slate-500 leading-tight mb-2 text-[11px]">Add new segment or live Google Sheet.</p>
           <button onclick="openAddSegmentModal()" class="w-full bg-white border border-slate-200 hover:border-slate-300 text-slate-800 text-xs font-semibold py-1.5 px-2 rounded-lg transition shadow-xs">
@@ -136,7 +136,7 @@
 
         <!-- Global Search & Actions -->
         <div class="flex flex-wrap items-center gap-2 min-w-0">
-          <div id="global-search-wrap" class="relative w-44 sm:w-48 xl:w-60">
+          <div id="global-search-wrap" class="admin-only relative w-44 sm:w-48 xl:w-60">
             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2"></i>
             <input 
               type="text" 
@@ -174,7 +174,7 @@
           <div class="flex items-center gap-1.5 overflow-x-auto py-0.5" id="segment-pills-container">
             <!-- Dynamically populated -->
           </div>
-          <button onclick="openAddSegmentModal()" class="text-xs font-bold text-slate-600 hover:text-[#0F172A] px-2.5 py-1.5 rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 transition shrink-0 flex items-center gap-1">
+          <button onclick="openAddSegmentModal()" class="admin-only text-xs font-bold text-slate-600 hover:text-[#0F172A] px-2.5 py-1.5 rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 transition shrink-0 flex items-center gap-1">
             <i data-lucide="plus" class="w-3 h-3"></i>
             <span>Add Segment</span>
           </button>
@@ -1166,7 +1166,7 @@
             <button onclick="closeLiveSheetModal()" class="px-3.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-xs font-semibold hover:bg-slate-50 cursor-pointer">
               Close
             </button>
-            <button onclick="saveAndSyncLiveSheets()" id="btn-save-sync-modal" class="px-4 py-1.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5">
+            <button onclick="saveAndSyncLiveSheets()" id="btn-save-sync-modal" class="admin-only px-4 py-1.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-lg text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5">
               <i data-lucide="check" class="w-3.5 h-3.5"></i>
               <span>Save & Re-sync</span>
             </button>

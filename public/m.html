@@ -50,7 +50,7 @@
 
     <main id="main" tabindex="-1">
       <!-- ================= Overview ================= -->
-      <section id="tab-overview" class="tab" aria-label="Overview">
+      <section id="tab-overview" class="tab admin-only" aria-label="Overview">
         <article class="card card-hero" aria-label="Agreement">
           <div class="hero-top">
             <span class="hero-label">Agreement</span>
@@ -89,7 +89,7 @@
 
       <!-- ================= Accuracy ================= -->
       <section id="tab-accuracy" class="tab hidden" aria-label="Accuracy">
-        <div class="segmented" role="tablist" aria-label="Accuracy views">
+        <div class="segmented admin-only" role="tablist" aria-label="Accuracy views">
           <button role="tab" class="seg-btn active" data-acc="parameters" aria-selected="true">Parameters</button>
           <button role="tab" class="seg-btn" data-acc="auditors" aria-selected="false">Auditors</button>
           <button role="tab" class="seg-btn" data-acc="pipeline" aria-selected="false">Pipeline</button>
@@ -129,7 +129,7 @@
       </section>
 
       <!-- ================= Calls ================= -->
-      <section id="tab-calls" class="tab hidden" aria-label="Calls">
+      <section id="tab-calls" class="tab hidden admin-only" aria-label="Calls">
         <div class="search">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <label for="call-search" class="sr-only">Search call ID or auditor</label>
@@ -146,7 +146,7 @@
       </section>
 
       <!-- ================= Tools ================= -->
-      <section id="tab-tools" class="tab hidden" aria-label="Tools">
+      <section id="tab-tools" class="tab hidden admin-only" aria-label="Tools">
         <button class="tool-card" data-page="summary">
           <span class="tool-icon tone-mint" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
           <span class="tool-text"><b>Parameter Summary</b><span>Upload an Auto QA export: pass, fail and NA per parameter</span></span>
@@ -299,7 +299,7 @@
         <article class="card">
           <h2 class="card-title">Data sync</h2>
           <p class="card-sub" id="sync-text">Checking...</p>
-          <button class="btn btn-light btn-block admin-only" id="btn-sync">Sync now</button>
+          <button class="btn btn-light btn-block" id="btn-sync">Sync now</button>
         </article>
         <article class="card admin-only">
           <h2 class="card-title">Gmail</h2>
@@ -316,7 +316,7 @@
     </main>
 
     <nav class="tabbar" aria-label="Main">
-      <button class="tab-btn active" data-tab="overview" aria-current="page">
+      <button class="tab-btn active admin-only" data-tab="overview" aria-current="page">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
         <span>Overview</span>
       </button>
@@ -324,11 +324,11 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
         <span>Accuracy</span>
       </button>
-      <button class="tab-btn" data-tab="calls">
+      <button class="tab-btn admin-only" data-tab="calls">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>
         <span>Calls</span>
       </button>
-      <button class="tab-btn" data-tab="tools">
+      <button class="tab-btn admin-only" data-tab="tools">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M17 13v8M13 17h8"/></svg>
         <span>Tools</span>
       </button>

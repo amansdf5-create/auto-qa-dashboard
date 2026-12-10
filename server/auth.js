@@ -170,7 +170,14 @@ function requireSyncAccess(req, res, next) {
   return requireRole("admin")(req, res, next);
 }
 
+// Refresh Data: viewer/admin browser session (with CSRF lock), or SYNC_TOKEN
+function requireRefreshAccess(req, res, next) {
+  const auth = String(req.headers.authorization || "");
+  if (SYNC_TOKEN && auth.startsWith("Bearer ") && safeEqual(auth.slice(7), SYNC_TOKEN)) return next();
+  return requireRole("viewer")(req, res, next);
+}
+
 module.exports = {
-  login, logout, me, requireViewer: requireRole("viewer"), requireAdmin: requireRole("admin"), requireSyncAccess,
+  login, logout, me, requireViewer: requireRole("viewer"), requireAdmin: requireRole("admin"), requireSyncAccess, requireRefreshAccess,
   _internals: { sign, verify, safeEqual, sameOrigin, passwordVersion, COOKIE_NAME }
 };
